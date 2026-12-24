@@ -1,0 +1,1485 @@
+[
+  {
+    "id": "hero-1",
+    "role": "Full-width cover",
+    "required": [
+      1536,
+      960
+    ],
+    "ratio": "8:5",
+    "source": "1000175069.webp",
+    "alt": [
+      "Lakeside table at dusk",
+      "साँझ में झील किनारे मेज़"
+    ],
+    "category": "lake",
+    "original": false,
+    "files": [
+      {
+        "url": "images/1cd1d463c646-240.webp",
+        "w": 240,
+        "h": 172
+      },
+      {
+        "url": "images/1cd1d463c646-720.webp",
+        "w": 720,
+        "h": 515
+      },
+      {
+        "url": "images/1cd1d463c646-1100.webp",
+        "w": 1100,
+        "h": 786
+      },
+      {
+        "url": "images/1cd1d463c646-1536.webp",
+        "w": 1536,
+        "h": 1098
+      }
+    ]
+  },
+  {
+    "id": "hero-2",
+    "role": "Full-width cover",
+    "required": [
+      1536,
+      960
+    ],
+    "ratio": "8:5",
+    "source": "1000175065.webp",
+    "alt": [
+      "Palm trees and dining tables at night",
+      "रात में ताड़ के पेड़ और खाने की मेज़ें"
+    ],
+    "category": "exterior",
+    "original": false,
+    "files": [
+      {
+        "url": "images/365aacb6d7e0-240.webp",
+        "w": 240,
+        "h": 172
+      },
+      {
+        "url": "images/365aacb6d7e0-720.webp",
+        "w": 720,
+        "h": 515
+      },
+      {
+        "url": "images/365aacb6d7e0-1100.webp",
+        "w": 1100,
+        "h": 786
+      },
+      {
+        "url": "images/365aacb6d7e0-1536.webp",
+        "w": 1536,
+        "h": 1098
+      }
+    ]
+  },
+  {
+    "id": "hero-3",
+    "role": "Full-width cover",
+    "required": [
+      1536,
+      960
+    ],
+    "ratio": "8:5",
+    "source": "1000175063.webp",
+    "alt": [
+      "Plates beside a table lantern",
+      "मेज़ की लालटेन के पास रखे व्यंजन"
+    ],
+    "category": "food",
+    "original": false,
+    "files": [
+      {
+        "url": "images/2fa3f5c2a885-240.webp",
+        "w": 239,
+        "h": 240
+      },
+      {
+        "url": "images/2fa3f5c2a885-720.webp",
+        "w": 716,
+        "h": 720
+      },
+      {
+        "url": "images/2fa3f5c2a885-1100.webp",
+        "w": 1094,
+        "h": 1100
+      },
+      {
+        "url": "images/2fa3f5c2a885-1536.webp",
+        "w": 1527,
+        "h": 1536
+      }
+    ]
+  },
+  {
+    "id": "approach-1",
+    "role": "Flight frame",
+    "required": [
+      1600,
+      1200
+    ],
+    "ratio": "4:3",
+    "source": "1000175070.webp",
+    "alt": [
+      "Lights reflected across the water",
+      "पानी में रोशनी की परछाई"
+    ],
+    "category": "lake",
+    "original": false,
+    "files": [
+      {
+        "url": "images/a8d3b1984b85-240.webp",
+        "w": 240,
+        "h": 172
+      },
+      {
+        "url": "images/a8d3b1984b85-720.webp",
+        "w": 720,
+        "h": 515
+      },
+      {
+        "url": "images/a8d3b1984b85-1100.webp",
+        "w": 1100,
+        "h": 786
+      },
+      {
+        "url": "images/a8d3b1984b85-1536.webp",
+        "w": 1536,
+        "h": 1098
+      }
+    ]
+  },
+  {
+    "id": "approach-2",
+    "role": "Flight frame",
+    "required": [
+      1600,
+      1200
+    ],
+    "ratio": "4:3",
+    "source": "1000175069.webp",
+    "alt": [
+      "Lakeside table at dusk",
+      "साँझ में झील किनारे मेज़"
+    ],
+    "category": "lake",
+    "original": false,
+    "files": [
+      {
+        "url": "images/1cd1d463c646-240.webp",
+        "w": 240,
+        "h": 172
+      },
+      {
+        "url": "images/1cd1d463c646-720.webp",
+        "w": 720,
+        "h": 515
+      },
+      {
+        "url": "images/1cd1d463c646-1100.webp",
+        "w": 1100,
+        "h": 786
+      },
+      {
+        "url": "images/1cd1d463c646-1536.webp",
+        "w": 1536,
+        "h": 1098
+      }
+    ]
+  },
+  {
+    "id": "approach-3",
+    "role": "Flight frame",
+    "required": [
+      1600,
+      1200
+    ],
+    "ratio": "4:3",
+    "source": "1000175066.webp",
+    "alt": [
+      "Outdoor tables in the blue hour",
+      "शाम को खुले आकाश के नीचे मेज़ें"
+    ],
+    "category": "exterior",
+    "original": false,
+    "files": [
+      {
+        "url": "images/9e9f885c6be5-240.webp",
+        "w": 240,
+        "h": 201
+      },
+      {
+        "url": "images/9e9f885c6be5-720.webp",
+        "w": 720,
+        "h": 603
+      },
+      {
+        "url": "images/9e9f885c6be5-1100.webp",
+        "w": 1100,
+        "h": 922
+      },
+      {
+        "url": "images/9e9f885c6be5-1536.webp",
+        "w": 1536,
+        "h": 1287
+      }
+    ]
+  },
+  {
+    "id": "approach-4",
+    "role": "Flight frame",
+    "required": [
+      1600,
+      1200
+    ],
+    "ratio": "4:3",
+    "source": "1000175071.webp",
+    "alt": [
+      "Evening light over the dining terrace",
+      "खाने की खुली जगह पर शाम की रोशनी"
+    ],
+    "category": "lake",
+    "original": false,
+    "files": [
+      {
+        "url": "images/823f4ec1e934-240.webp",
+        "w": 240,
+        "h": 172
+      },
+      {
+        "url": "images/823f4ec1e934-720.webp",
+        "w": 720,
+        "h": 515
+      },
+      {
+        "url": "images/823f4ec1e934-1100.webp",
+        "w": 1100,
+        "h": 786
+      },
+      {
+        "url": "images/823f4ec1e934-1536.webp",
+        "w": 1536,
+        "h": 1098
+      }
+    ]
+  },
+  {
+    "id": "approach-5",
+    "role": "Flight frame",
+    "required": [
+      1600,
+      1200
+    ],
+    "ratio": "4:3",
+    "source": "1000175065.webp",
+    "alt": [
+      "Palm trees and dining tables at night",
+      "रात में ताड़ के पेड़ और खाने की मेज़ें"
+    ],
+    "category": "exterior",
+    "original": false,
+    "files": [
+      {
+        "url": "images/365aacb6d7e0-240.webp",
+        "w": 240,
+        "h": 172
+      },
+      {
+        "url": "images/365aacb6d7e0-720.webp",
+        "w": 720,
+        "h": 515
+      },
+      {
+        "url": "images/365aacb6d7e0-1100.webp",
+        "w": 1100,
+        "h": 786
+      },
+      {
+        "url": "images/365aacb6d7e0-1536.webp",
+        "w": 1536,
+        "h": 1098
+      }
+    ]
+  },
+  {
+    "id": "approach-6",
+    "role": "Flight frame",
+    "required": [
+      1600,
+      1200
+    ],
+    "ratio": "4:3",
+    "source": "1000175062.webp",
+    "alt": [
+      "Illuminated restaurant sign beyond the tables",
+      "मेज़ों के पीछे रोशन रेस्तराँ का नाम"
+    ],
+    "category": "exterior",
+    "original": false,
+    "files": [
+      {
+        "url": "images/6de1541bea33-240.webp",
+        "w": 240,
+        "h": 201
+      },
+      {
+        "url": "images/6de1541bea33-720.webp",
+        "w": 720,
+        "h": 603
+      },
+      {
+        "url": "images/6de1541bea33-1100.webp",
+        "w": 1100,
+        "h": 922
+      },
+      {
+        "url": "images/6de1541bea33-1536.webp",
+        "w": 1536,
+        "h": 1287
+      }
+    ]
+  },
+  {
+    "id": "dish-1",
+    "role": "Plate",
+    "required": [
+      1400,
+      1400
+    ],
+    "ratio": "1:1",
+    "source": "1000175063.webp",
+    "alt": [
+      "Plates beside a table lantern",
+      "मेज़ की लालटेन के पास रखे व्यंजन"
+    ],
+    "category": "food",
+    "original": false,
+    "files": [
+      {
+        "url": "images/2fa3f5c2a885-240.webp",
+        "w": 239,
+        "h": 240
+      },
+      {
+        "url": "images/2fa3f5c2a885-720.webp",
+        "w": 716,
+        "h": 720
+      },
+      {
+        "url": "images/2fa3f5c2a885-1100.webp",
+        "w": 1094,
+        "h": 1100
+      },
+      {
+        "url": "images/2fa3f5c2a885-1536.webp",
+        "w": 1527,
+        "h": 1536
+      }
+    ]
+  },
+  {
+    "id": "dish-2",
+    "role": "Plate",
+    "required": [
+      1400,
+      1400
+    ],
+    "ratio": "1:1",
+    "source": null,
+    "alt": [
+      "",
+      ""
+    ],
+    "category": null,
+    "original": false,
+    "files": []
+  },
+  {
+    "id": "dish-3",
+    "role": "Plate",
+    "required": [
+      1400,
+      1400
+    ],
+    "ratio": "1:1",
+    "source": null,
+    "alt": [
+      "",
+      ""
+    ],
+    "category": null,
+    "original": false,
+    "files": []
+  },
+  {
+    "id": "dish-4",
+    "role": "Plate",
+    "required": [
+      1400,
+      1400
+    ],
+    "ratio": "1:1",
+    "source": null,
+    "alt": [
+      "",
+      ""
+    ],
+    "category": null,
+    "original": false,
+    "files": []
+  },
+  {
+    "id": "dish-5",
+    "role": "Plate",
+    "required": [
+      1400,
+      1400
+    ],
+    "ratio": "1:1",
+    "source": null,
+    "alt": [
+      "",
+      ""
+    ],
+    "category": null,
+    "original": false,
+    "files": []
+  },
+  {
+    "id": "dish-6",
+    "role": "Plate",
+    "required": [
+      1400,
+      1400
+    ],
+    "ratio": "1:1",
+    "source": null,
+    "alt": [
+      "",
+      ""
+    ],
+    "category": null,
+    "original": false,
+    "files": []
+  },
+  {
+    "id": "dish-7",
+    "role": "Plate",
+    "required": [
+      1400,
+      1400
+    ],
+    "ratio": "1:1",
+    "source": null,
+    "alt": [
+      "",
+      ""
+    ],
+    "category": null,
+    "original": false,
+    "files": []
+  },
+  {
+    "id": "dish-8",
+    "role": "Plate",
+    "required": [
+      1400,
+      1400
+    ],
+    "ratio": "1:1",
+    "source": null,
+    "alt": [
+      "",
+      ""
+    ],
+    "category": null,
+    "original": false,
+    "files": []
+  },
+  {
+    "id": "dish-9",
+    "role": "Plate",
+    "required": [
+      1400,
+      1400
+    ],
+    "ratio": "1:1",
+    "source": null,
+    "alt": [
+      "",
+      ""
+    ],
+    "category": null,
+    "original": false,
+    "files": []
+  },
+  {
+    "id": "dish-10",
+    "role": "Plate",
+    "required": [
+      1400,
+      1400
+    ],
+    "ratio": "1:1",
+    "source": null,
+    "alt": [
+      "",
+      ""
+    ],
+    "category": null,
+    "original": false,
+    "files": []
+  },
+  {
+    "id": "space-1",
+    "role": "Walk-through",
+    "required": [
+      1600,
+      1200
+    ],
+    "ratio": "4:3",
+    "source": "1000175064.webp",
+    "alt": [
+      "Palm trees and parasols by the water",
+      "झील किनारे ताड़ के पेड़ और छतरियाँ"
+    ],
+    "category": "lake",
+    "original": false,
+    "files": [
+      {
+        "url": "images/e76ea86c5722-240.webp",
+        "w": 240,
+        "h": 172
+      },
+      {
+        "url": "images/e76ea86c5722-720.webp",
+        "w": 720,
+        "h": 515
+      },
+      {
+        "url": "images/e76ea86c5722-1100.webp",
+        "w": 1100,
+        "h": 786
+      },
+      {
+        "url": "images/e76ea86c5722-1536.webp",
+        "w": 1536,
+        "h": 1098
+      }
+    ]
+  },
+  {
+    "id": "space-2",
+    "role": "Walk-through",
+    "required": [
+      1600,
+      1200
+    ],
+    "ratio": "4:3",
+    "source": "1000175066.webp",
+    "alt": [
+      "Outdoor tables in the blue hour",
+      "शाम को खुले आकाश के नीचे मेज़ें"
+    ],
+    "category": "exterior",
+    "original": false,
+    "files": [
+      {
+        "url": "images/9e9f885c6be5-240.webp",
+        "w": 240,
+        "h": 201
+      },
+      {
+        "url": "images/9e9f885c6be5-720.webp",
+        "w": 720,
+        "h": 603
+      },
+      {
+        "url": "images/9e9f885c6be5-1100.webp",
+        "w": 1100,
+        "h": 922
+      },
+      {
+        "url": "images/9e9f885c6be5-1536.webp",
+        "w": 1536,
+        "h": 1287
+      }
+    ]
+  },
+  {
+    "id": "space-3",
+    "role": "Walk-through",
+    "required": [
+      1600,
+      1200
+    ],
+    "ratio": "4:3",
+    "source": "1000175071.webp",
+    "alt": [
+      "Evening light over the dining terrace",
+      "खाने की खुली जगह पर शाम की रोशनी"
+    ],
+    "category": "lake",
+    "original": false,
+    "files": [
+      {
+        "url": "images/823f4ec1e934-240.webp",
+        "w": 240,
+        "h": 172
+      },
+      {
+        "url": "images/823f4ec1e934-720.webp",
+        "w": 720,
+        "h": 515
+      },
+      {
+        "url": "images/823f4ec1e934-1100.webp",
+        "w": 1100,
+        "h": 786
+      },
+      {
+        "url": "images/823f4ec1e934-1536.webp",
+        "w": 1536,
+        "h": 1098
+      }
+    ]
+  },
+  {
+    "id": "space-4",
+    "role": "Walk-through",
+    "required": [
+      1600,
+      1200
+    ],
+    "ratio": "4:3",
+    "source": "1000175068.webp",
+    "alt": [
+      "Terrace and lawn under a tree",
+      "पेड़ के नीचे खुला आँगन और लॉन"
+    ],
+    "category": "lawn",
+    "original": false,
+    "files": [
+      {
+        "url": "images/62c31bc9a34f-240.webp",
+        "w": 144,
+        "h": 240
+      },
+      {
+        "url": "images/62c31bc9a34f-720.webp",
+        "w": 431,
+        "h": 720
+      },
+      {
+        "url": "images/62c31bc9a34f-1100.webp",
+        "w": 659,
+        "h": 1100
+      },
+      {
+        "url": "images/62c31bc9a34f-1536.webp",
+        "w": 920,
+        "h": 1536
+      }
+    ]
+  },
+  {
+    "id": "space-5",
+    "role": "Walk-through",
+    "required": [
+      1600,
+      1200
+    ],
+    "ratio": "4:3",
+    "source": null,
+    "alt": [
+      "",
+      ""
+    ],
+    "category": null,
+    "original": false,
+    "files": []
+  },
+  {
+    "id": "space-6",
+    "role": "Walk-through",
+    "required": [
+      1600,
+      1200
+    ],
+    "ratio": "4:3",
+    "source": null,
+    "alt": [
+      "",
+      ""
+    ],
+    "category": null,
+    "original": false,
+    "files": []
+  },
+  {
+    "id": "lawn-1",
+    "role": "Lawn and celebrations",
+    "required": [
+      1800,
+      1200
+    ],
+    "ratio": "3:2",
+    "source": "1000175068.webp",
+    "alt": [
+      "Terrace and lawn under a tree",
+      "पेड़ के नीचे खुला आँगन और लॉन"
+    ],
+    "category": "lawn",
+    "original": false,
+    "files": [
+      {
+        "url": "images/62c31bc9a34f-240.webp",
+        "w": 144,
+        "h": 240
+      },
+      {
+        "url": "images/62c31bc9a34f-720.webp",
+        "w": 431,
+        "h": 720
+      },
+      {
+        "url": "images/62c31bc9a34f-1100.webp",
+        "w": 659,
+        "h": 1100
+      },
+      {
+        "url": "images/62c31bc9a34f-1536.webp",
+        "w": 920,
+        "h": 1536
+      }
+    ]
+  },
+  {
+    "id": "lawn-2",
+    "role": "Lawn and celebrations",
+    "required": [
+      1800,
+      1200
+    ],
+    "ratio": "3:2",
+    "source": null,
+    "alt": [
+      "",
+      ""
+    ],
+    "category": null,
+    "original": false,
+    "files": []
+  },
+  {
+    "id": "lawn-3",
+    "role": "Lawn and celebrations",
+    "required": [
+      1800,
+      1200
+    ],
+    "ratio": "3:2",
+    "source": null,
+    "alt": [
+      "",
+      ""
+    ],
+    "category": null,
+    "original": false,
+    "files": []
+  },
+  {
+    "id": "lawn-4",
+    "role": "Lawn and celebrations",
+    "required": [
+      1800,
+      1200
+    ],
+    "ratio": "3:2",
+    "source": null,
+    "alt": [
+      "",
+      ""
+    ],
+    "category": null,
+    "original": false,
+    "files": []
+  },
+  {
+    "id": "lawn-5",
+    "role": "Lawn and celebrations",
+    "required": [
+      1800,
+      1200
+    ],
+    "ratio": "3:2",
+    "source": null,
+    "alt": [
+      "",
+      ""
+    ],
+    "category": null,
+    "original": false,
+    "files": []
+  },
+  {
+    "id": "lawn-6",
+    "role": "Lawn and celebrations",
+    "required": [
+      1800,
+      1200
+    ],
+    "ratio": "3:2",
+    "source": null,
+    "alt": [
+      "",
+      ""
+    ],
+    "category": null,
+    "original": false,
+    "files": []
+  },
+  {
+    "id": "gallery-1",
+    "role": "Gallery",
+    "required": [
+      1280,
+      900
+    ],
+    "ratio": "64:45",
+    "source": "1000175065.webp",
+    "alt": [
+      "Palm trees and dining tables at night",
+      "रात में ताड़ के पेड़ और खाने की मेज़ें"
+    ],
+    "category": "exterior",
+    "original": false,
+    "files": [
+      {
+        "url": "images/365aacb6d7e0-240.webp",
+        "w": 240,
+        "h": 172
+      },
+      {
+        "url": "images/365aacb6d7e0-720.webp",
+        "w": 720,
+        "h": 515
+      },
+      {
+        "url": "images/365aacb6d7e0-1100.webp",
+        "w": 1100,
+        "h": 786
+      },
+      {
+        "url": "images/365aacb6d7e0-1536.webp",
+        "w": 1536,
+        "h": 1098
+      }
+    ]
+  },
+  {
+    "id": "gallery-2",
+    "role": "Gallery",
+    "required": [
+      1280,
+      900
+    ],
+    "ratio": "64:45",
+    "source": "1000175063.webp",
+    "alt": [
+      "Plates beside a table lantern",
+      "मेज़ की लालटेन के पास रखे व्यंजन"
+    ],
+    "category": "food",
+    "original": false,
+    "files": [
+      {
+        "url": "images/2fa3f5c2a885-240.webp",
+        "w": 239,
+        "h": 240
+      },
+      {
+        "url": "images/2fa3f5c2a885-720.webp",
+        "w": 716,
+        "h": 720
+      },
+      {
+        "url": "images/2fa3f5c2a885-1100.webp",
+        "w": 1094,
+        "h": 1100
+      },
+      {
+        "url": "images/2fa3f5c2a885-1536.webp",
+        "w": 1527,
+        "h": 1536
+      }
+    ]
+  },
+  {
+    "id": "gallery-3",
+    "role": "Gallery",
+    "required": [
+      1280,
+      900
+    ],
+    "ratio": "64:45",
+    "source": "1000175070.webp",
+    "alt": [
+      "Lights reflected across the water",
+      "पानी में रोशनी की परछाई"
+    ],
+    "category": "lake",
+    "original": false,
+    "files": [
+      {
+        "url": "images/a8d3b1984b85-240.webp",
+        "w": 240,
+        "h": 172
+      },
+      {
+        "url": "images/a8d3b1984b85-720.webp",
+        "w": 720,
+        "h": 515
+      },
+      {
+        "url": "images/a8d3b1984b85-1100.webp",
+        "w": 1100,
+        "h": 786
+      },
+      {
+        "url": "images/a8d3b1984b85-1536.webp",
+        "w": 1536,
+        "h": 1098
+      }
+    ]
+  },
+  {
+    "id": "gallery-4",
+    "role": "Gallery",
+    "required": [
+      900,
+      1500
+    ],
+    "ratio": "3:5",
+    "source": "1000175068.webp",
+    "alt": [
+      "Terrace and lawn under a tree",
+      "पेड़ के नीचे खुला आँगन और लॉन"
+    ],
+    "category": "lawn",
+    "original": false,
+    "files": [
+      {
+        "url": "images/62c31bc9a34f-240.webp",
+        "w": 144,
+        "h": 240
+      },
+      {
+        "url": "images/62c31bc9a34f-720.webp",
+        "w": 431,
+        "h": 720
+      },
+      {
+        "url": "images/62c31bc9a34f-1100.webp",
+        "w": 659,
+        "h": 1100
+      },
+      {
+        "url": "images/62c31bc9a34f-1536.webp",
+        "w": 920,
+        "h": 1536
+      }
+    ]
+  },
+  {
+    "id": "gallery-5",
+    "role": "Gallery",
+    "required": [
+      1280,
+      900
+    ],
+    "ratio": "64:45",
+    "source": "1000175062.webp",
+    "alt": [
+      "Illuminated restaurant sign beyond the tables",
+      "मेज़ों के पीछे रोशन रेस्तराँ का नाम"
+    ],
+    "category": "exterior",
+    "original": false,
+    "files": [
+      {
+        "url": "images/6de1541bea33-240.webp",
+        "w": 240,
+        "h": 201
+      },
+      {
+        "url": "images/6de1541bea33-720.webp",
+        "w": 720,
+        "h": 603
+      },
+      {
+        "url": "images/6de1541bea33-1100.webp",
+        "w": 1100,
+        "h": 922
+      },
+      {
+        "url": "images/6de1541bea33-1536.webp",
+        "w": 1536,
+        "h": 1287
+      }
+    ]
+  },
+  {
+    "id": "gallery-6",
+    "role": "Gallery",
+    "required": [
+      1280,
+      900
+    ],
+    "ratio": "64:45",
+    "source": "1000175069.webp",
+    "alt": [
+      "Lakeside table at dusk",
+      "साँझ में झील किनारे मेज़"
+    ],
+    "category": "lake",
+    "original": false,
+    "files": [
+      {
+        "url": "images/1cd1d463c646-240.webp",
+        "w": 240,
+        "h": 172
+      },
+      {
+        "url": "images/1cd1d463c646-720.webp",
+        "w": 720,
+        "h": 515
+      },
+      {
+        "url": "images/1cd1d463c646-1100.webp",
+        "w": 1100,
+        "h": 786
+      },
+      {
+        "url": "images/1cd1d463c646-1536.webp",
+        "w": 1536,
+        "h": 1098
+      }
+    ]
+  },
+  {
+    "id": "gallery-7",
+    "role": "Gallery",
+    "required": [
+      1280,
+      900
+    ],
+    "ratio": "64:45",
+    "source": "1000175071.webp",
+    "alt": [
+      "Evening light over the dining terrace",
+      "खाने की खुली जगह पर शाम की रोशनी"
+    ],
+    "category": "lake",
+    "original": false,
+    "files": [
+      {
+        "url": "images/823f4ec1e934-240.webp",
+        "w": 240,
+        "h": 172
+      },
+      {
+        "url": "images/823f4ec1e934-720.webp",
+        "w": 720,
+        "h": 515
+      },
+      {
+        "url": "images/823f4ec1e934-1100.webp",
+        "w": 1100,
+        "h": 786
+      },
+      {
+        "url": "images/823f4ec1e934-1536.webp",
+        "w": 1536,
+        "h": 1098
+      }
+    ]
+  },
+  {
+    "id": "gallery-8",
+    "role": "Gallery",
+    "required": [
+      1280,
+      900
+    ],
+    "ratio": "64:45",
+    "source": "1000175064.webp",
+    "alt": [
+      "Palm trees and parasols by the water",
+      "झील किनारे ताड़ के पेड़ और छतरियाँ"
+    ],
+    "category": "lake",
+    "original": false,
+    "files": [
+      {
+        "url": "images/e76ea86c5722-240.webp",
+        "w": 240,
+        "h": 172
+      },
+      {
+        "url": "images/e76ea86c5722-720.webp",
+        "w": 720,
+        "h": 515
+      },
+      {
+        "url": "images/e76ea86c5722-1100.webp",
+        "w": 1100,
+        "h": 786
+      },
+      {
+        "url": "images/e76ea86c5722-1536.webp",
+        "w": 1536,
+        "h": 1098
+      }
+    ]
+  },
+  {
+    "id": "gallery-9",
+    "role": "Gallery",
+    "required": [
+      1280,
+      900
+    ],
+    "ratio": "64:45",
+    "source": "1000175066.webp",
+    "alt": [
+      "Outdoor tables in the blue hour",
+      "शाम को खुले आकाश के नीचे मेज़ें"
+    ],
+    "category": "exterior",
+    "original": false,
+    "files": [
+      {
+        "url": "images/9e9f885c6be5-240.webp",
+        "w": 240,
+        "h": 201
+      },
+      {
+        "url": "images/9e9f885c6be5-720.webp",
+        "w": 720,
+        "h": 603
+      },
+      {
+        "url": "images/9e9f885c6be5-1100.webp",
+        "w": 1100,
+        "h": 922
+      },
+      {
+        "url": "images/9e9f885c6be5-1536.webp",
+        "w": 1536,
+        "h": 1287
+      }
+    ]
+  },
+  {
+    "id": "gallery-10",
+    "role": "Gallery",
+    "required": [
+      900,
+      1500
+    ],
+    "ratio": "3:5",
+    "source": "1000175067.webp",
+    "alt": [
+      "Slide and swings beside the grass",
+      "घास के पास फिसलपट्टी और झूले"
+    ],
+    "category": "lawn",
+    "original": false,
+    "files": [
+      {
+        "url": "images/aff12c7d1ad2-240.webp",
+        "w": 144,
+        "h": 240
+      },
+      {
+        "url": "images/aff12c7d1ad2-720.webp",
+        "w": 431,
+        "h": 720
+      },
+      {
+        "url": "images/aff12c7d1ad2-1100.webp",
+        "w": 659,
+        "h": 1100
+      },
+      {
+        "url": "images/aff12c7d1ad2-1536.webp",
+        "w": 920,
+        "h": 1536
+      }
+    ]
+  },
+  {
+    "id": "gallery-11",
+    "role": "Gallery",
+    "required": [
+      1800,
+      1200
+    ],
+    "ratio": "3:2",
+    "source": null,
+    "alt": [
+      "",
+      ""
+    ],
+    "category": null,
+    "original": false,
+    "files": []
+  },
+  {
+    "id": "gallery-12",
+    "role": "Gallery",
+    "required": [
+      1800,
+      1200
+    ],
+    "ratio": "3:2",
+    "source": null,
+    "alt": [
+      "",
+      ""
+    ],
+    "category": null,
+    "original": false,
+    "files": []
+  },
+  {
+    "id": "gallery-13",
+    "role": "Gallery",
+    "required": [
+      1800,
+      1200
+    ],
+    "ratio": "3:2",
+    "source": null,
+    "alt": [
+      "",
+      ""
+    ],
+    "category": null,
+    "original": false,
+    "files": []
+  },
+  {
+    "id": "gallery-14",
+    "role": "Gallery",
+    "required": [
+      1800,
+      1200
+    ],
+    "ratio": "3:2",
+    "source": null,
+    "alt": [
+      "",
+      ""
+    ],
+    "category": null,
+    "original": false,
+    "files": []
+  },
+  {
+    "id": "gallery-15",
+    "role": "Gallery",
+    "required": [
+      1800,
+      1200
+    ],
+    "ratio": "3:2",
+    "source": null,
+    "alt": [
+      "",
+      ""
+    ],
+    "category": null,
+    "original": false,
+    "files": []
+  },
+  {
+    "id": "gallery-16",
+    "role": "Gallery",
+    "required": [
+      1800,
+      1200
+    ],
+    "ratio": "3:2",
+    "source": null,
+    "alt": [
+      "",
+      ""
+    ],
+    "category": null,
+    "original": false,
+    "files": []
+  },
+  {
+    "id": "gallery-17",
+    "role": "Gallery",
+    "required": [
+      1800,
+      1200
+    ],
+    "ratio": "3:2",
+    "source": null,
+    "alt": [
+      "",
+      ""
+    ],
+    "category": null,
+    "original": false,
+    "files": []
+  },
+  {
+    "id": "gallery-18",
+    "role": "Gallery",
+    "required": [
+      1800,
+      1200
+    ],
+    "ratio": "3:2",
+    "source": null,
+    "alt": [
+      "",
+      ""
+    ],
+    "category": null,
+    "original": false,
+    "files": []
+  },
+  {
+    "id": "gallery-19",
+    "role": "Gallery",
+    "required": [
+      1800,
+      1200
+    ],
+    "ratio": "3:2",
+    "source": null,
+    "alt": [
+      "",
+      ""
+    ],
+    "category": null,
+    "original": false,
+    "files": []
+  },
+  {
+    "id": "gallery-20",
+    "role": "Gallery",
+    "required": [
+      1800,
+      1200
+    ],
+    "ratio": "3:2",
+    "source": null,
+    "alt": [
+      "",
+      ""
+    ],
+    "category": null,
+    "original": false,
+    "files": []
+  },
+  {
+    "id": "gallery-21",
+    "role": "Gallery",
+    "required": [
+      1800,
+      1200
+    ],
+    "ratio": "3:2",
+    "source": null,
+    "alt": [
+      "",
+      ""
+    ],
+    "category": null,
+    "original": false,
+    "files": []
+  },
+  {
+    "id": "gallery-22",
+    "role": "Gallery",
+    "required": [
+      1800,
+      1200
+    ],
+    "ratio": "3:2",
+    "source": null,
+    "alt": [
+      "",
+      ""
+    ],
+    "category": null,
+    "original": false,
+    "files": []
+  },
+  {
+    "id": "gallery-23",
+    "role": "Gallery",
+    "required": [
+      1800,
+      1200
+    ],
+    "ratio": "3:2",
+    "source": null,
+    "alt": [
+      "",
+      ""
+    ],
+    "category": null,
+    "original": false,
+    "files": []
+  },
+  {
+    "id": "gallery-24",
+    "role": "Gallery",
+    "required": [
+      1800,
+      1200
+    ],
+    "ratio": "3:2",
+    "source": null,
+    "alt": [
+      "",
+      ""
+    ],
+    "category": null,
+    "original": false,
+    "files": []
+  },
+  {
+    "id": "og-image",
+    "role": "Social preview",
+    "required": [
+      1200,
+      630
+    ],
+    "ratio": "40:21",
+    "source": "1000175069.webp",
+    "alt": [
+      "Lakeside table at dusk",
+      "साँझ में झील किनारे मेज़"
+    ],
+    "category": "lake",
+    "original": false,
+    "files": [
+      {
+        "url": "images/b030da60cd6e-1200.webp",
+        "w": 1200,
+        "h": 630
+      }
+    ]
+  }
+]

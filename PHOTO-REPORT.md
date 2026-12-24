@@ -1,0 +1,60 @@
+# Photo audit
+
+All dimensions are native pixels. Reused sources are listed for every slot.
+
+- Ready hero-1 · 1000175069.webp · 1536 × 1098 → requested 1536 × 960
+- Ready hero-2 · 1000175065.webp · 1536 × 1098 → requested 1536 × 960
+- **Replace low-res** hero-3 · 1000175063.webp · 1527 × 1536 → requested 1536 × 960
+- **Replace low-res** approach-1 · 1000175070.webp · 1536 × 1098 → requested 1600 × 1200
+- **Replace low-res** approach-2 · 1000175069.webp · 1536 × 1098 → requested 1600 × 1200
+- **Replace low-res** approach-3 · 1000175066.webp · 1536 × 1287 → requested 1600 × 1200
+- **Replace low-res** approach-4 · 1000175071.webp · 1536 × 1098 → requested 1600 × 1200
+- **Replace low-res** approach-5 · 1000175065.webp · 1536 × 1098 → requested 1600 × 1200
+- **Replace low-res** approach-6 · 1000175062.webp · 1536 × 1287 → requested 1600 × 1200
+- Ready dish-1 · 1000175063.webp · 1527 × 1536 → requested 1400 × 1400
+- **Missing** dish-2 · 1400 × 1400 · Plate
+- **Missing** dish-3 · 1400 × 1400 · Plate
+- **Missing** dish-4 · 1400 × 1400 · Plate
+- **Missing** dish-5 · 1400 × 1400 · Plate
+- **Missing** dish-6 · 1400 × 1400 · Plate
+- **Missing** dish-7 · 1400 × 1400 · Plate
+- **Missing** dish-8 · 1400 × 1400 · Plate
+- **Missing** dish-9 · 1400 × 1400 · Plate
+- **Missing** dish-10 · 1400 × 1400 · Plate
+- **Replace low-res** space-1 · 1000175064.webp · 1536 × 1098 → requested 1600 × 1200
+- **Replace low-res** space-2 · 1000175066.webp · 1536 × 1287 → requested 1600 × 1200
+- **Replace low-res** space-3 · 1000175071.webp · 1536 × 1098 → requested 1600 × 1200
+- **Replace low-res** space-4 · 1000175068.webp · 920 × 1536 → requested 1600 × 1200
+- **Missing** space-5 · 1600 × 1200 · Walk-through
+- **Missing** space-6 · 1600 × 1200 · Walk-through
+- **Replace low-res** lawn-1 · 1000175068.webp · 920 × 1536 → requested 1800 × 1200
+- **Missing** lawn-2 · 1800 × 1200 · Lawn and celebrations
+- **Missing** lawn-3 · 1800 × 1200 · Lawn and celebrations
+- **Missing** lawn-4 · 1800 × 1200 · Lawn and celebrations
+- **Missing** lawn-5 · 1800 × 1200 · Lawn and celebrations
+- **Missing** lawn-6 · 1800 × 1200 · Lawn and celebrations
+- Ready gallery-1 · 1000175065.webp · 1536 × 1098 → requested 1280 × 900
+- Ready gallery-2 · 1000175063.webp · 1527 × 1536 → requested 1280 × 900
+- Ready gallery-3 · 1000175070.webp · 1536 × 1098 → requested 1280 × 900
+- Ready gallery-4 · 1000175068.webp · 920 × 1536 → requested 900 × 1500
+- Ready gallery-5 · 1000175062.webp · 1536 × 1287 → requested 1280 × 900
+- Ready gallery-6 · 1000175069.webp · 1536 × 1098 → requested 1280 × 900
+- Ready gallery-7 · 1000175071.webp · 1536 × 1098 → requested 1280 × 900
+- Ready gallery-8 · 1000175064.webp · 1536 × 1098 → requested 1280 × 900
+- Ready gallery-9 · 1000175066.webp · 1536 × 1287 → requested 1280 × 900
+- Ready gallery-10 · 1000175067.webp · 920 × 1536 → requested 900 × 1500
+- **Missing** gallery-11 · 1800 × 1200 · Gallery
+- **Missing** gallery-12 · 1800 × 1200 · Gallery
+- **Missing** gallery-13 · 1800 × 1200 · Gallery
+- **Missing** gallery-14 · 1800 × 1200 · Gallery
+- **Missing** gallery-15 · 1800 × 1200 · Gallery
+- **Missing** gallery-16 · 1800 × 1200 · Gallery
+- **Missing** gallery-17 · 1800 × 1200 · Gallery
+- **Missing** gallery-18 · 1800 × 1200 · Gallery
+- **Missing** gallery-19 · 1800 × 1200 · Gallery
+- **Missing** gallery-20 · 1800 × 1200 · Gallery
+- **Missing** gallery-21 · 1800 × 1200 · Gallery
+- **Missing** gallery-22 · 1800 × 1200 · Gallery
+- **Missing** gallery-23 · 1800 × 1200 · Gallery
+- **Missing** gallery-24 · 1800 × 1200 · Gallery
+- Ready og-image · 1000175069.webp · 1536 × 1098 → requested 1200 × 630
