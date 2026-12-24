@@ -82,8 +82,8 @@ function visit() {
   $('#status').textContent = state == null ? '' : tr(state ? 'open' : 'closed')
   const fmt = (h) => h.map(clock).join(' – ') + ' IST'
   $('#hours').innerHTML = [
-    day ? tr('hours') + ' · ' + fmt(day) : !h ? tr('unknown') : '',
-    ev ? tr('slots') + ' · ' + fmt(ev) : '',
+    day ? tr('hours') + ': ' + fmt(day) : !h ? tr('unknown') : '',
+    ev ? tr('slots') + ': ' + fmt(ev) : '',
     read('valet') ? tr('valet') : '',
   ]
     .filter(Boolean)
@@ -433,7 +433,7 @@ function form(kind) {
     if (event) {
       const k = el.meal.value
       const cost = estimate(Number(el.guests.value), read(k), read(k + 'Max'))
-      $('#estimate').textContent = cost && el.guests.validity.valid ? cost + ' · ' + tr('price') : ''
+      $('#estimate').textContent = cost && el.guests.validity.valid ? cost + ' — ' + tr('price') : ''
     }
     $('#response').replaceChildren()
   }
@@ -589,7 +589,7 @@ function deck(el, ring) {
       if (ring) {
         const d = menu.find((item) => item.photo === s?.id)
         $('#dishInfo').innerHTML = d
-          ? '<strong>' + esc(local(d.name)) + '</strong>' + esc(local(d.description)) + ' · ' + price(d)
+          ? '<strong>' + esc(local(d.name)) + '</strong>' + esc(local(d.description)) + ' — ' + price(d)
           : ''
         $('.dishArrows').hidden = n < 2
         $('#plates').classList.toggle('multi', n > 1)

@@ -53,8 +53,8 @@ body {
     16px/1.55 Body,
     Hindi,
     sans-serif;
-  color: var(--ink);
-  background: var(--ivory);
+  color: var(--ivory);
+  background: var(--night);
   overflow-x: clip;
 }
 [hidden] {
@@ -248,14 +248,17 @@ blockquote,
   background: var(--ivory);
   color: var(--ink);
 }
-.book:hover,
-.gold:hover {
+.book:hover {
   background: var(--lantern);
   color: var(--ink);
 }
 .gold {
-  background: var(--green);
-  color: var(--ivory);
+  background: var(--lantern);
+  color: var(--ink);
+}
+.gold:hover {
+  background: var(--ivory);
+  color: var(--ink);
 }
 .arr {
   font: 20px Arial;
@@ -533,13 +536,18 @@ header .book {
   gap: 8vw;
   padding: clamp(64px, 8vw, 144px) 8vw;
 }
+#approach,
+#plates,
+#visit {
+  background: #1f2722;
+}
 .label,
 .note {
   font:
     italic clamp(21px, 2vw, 32px) / 1.15 Display,
     Hindi,
     serif;
-  color: #78512e;
+  color: var(--lantern);
 }
 article h2 {
   margin: 16px 0 24px;
@@ -674,6 +682,7 @@ article .actions {
 }
 .dishArrows .circle {
   background: var(--ivory);
+  color: var(--ink);
 }
 .occasion {
   position: relative;
@@ -770,7 +779,7 @@ article .actions {
 #gallery {
   padding: 7vw 0 5vw;
   overflow: clip;
-  background: var(--paper);
+  background: var(--night);
 }
 #gallery .spread {
   padding-inline: 8vw;
@@ -846,7 +855,7 @@ article .actions {
   outline-offset: 3px;
 }
 .controls {
-  border-top: 1px solid #1b211c33;
+  border-top: 1px solid #ffffff2b;
   padding-top: 24px;
 }
 #galleryCaption {
@@ -894,10 +903,10 @@ blockquote small {
   margin-top: 12px;
 }
 #hours {
-  color: #565748;
+  color: #a7afa6;
 }
 #status:not(:empty) {
-  color: var(--green);
+  color: var(--lantern);
   margin-bottom: 16px;
 }
 #footer {
@@ -970,9 +979,9 @@ dialog {
   width: min(620px, 96vw);
   max-width: 100%;
   max-height: 93dvh;
-  background: var(--ivory);
-  color: var(--ink);
-  color-scheme: light;
+  background: var(--night);
+  color: var(--ivory);
+  color-scheme: dark;
   border-radius: 10px;
   overscroll-behavior: contain;
 }
@@ -1003,7 +1012,7 @@ dialog::backdrop {
 }
 .modal .outline {
   background: transparent;
-  border-color: #53706a;
+  border-color: #ffffff59;
 }
 .modal .tabs {
   justify-content: flex-start;
@@ -1077,8 +1086,8 @@ select,
 textarea {
   width: 100%;
   padding: 12px;
-  background: #ffffff6b;
-  border: 1px solid #14201f50;
+  background: #ffffff14;
+  border: 1px solid #ffffff2e;
   min-height: 46px;
   border-radius: 5px;
   font-size: 16px;
@@ -1087,7 +1096,7 @@ textarea {
   min-width: 0;
 }
 input[type='checkbox'] {
-  accent-color: var(--ink);
+  accent-color: var(--lantern);
 }
 .wide,
 form > p,
@@ -1096,14 +1105,14 @@ form > button {
 }
 form .text,
 .modal:not(.full *) .text {
-  color: var(--ink);
+  color: var(--ivory);
 }
 .result {
   display: flex;
   gap: 14px;
   align-items: center;
   padding: 16px 0;
-  border-top: 1px solid #14201f40;
+  border-top: 1px solid #ffffff2b;
 }
 .result img {
   height: 65px;
@@ -1135,7 +1144,7 @@ form .text,
   display: none;
 }
 html.lock #site {
-  color: var(--ink);
+  color: var(--ivory);
 }
 dialog {
   border-radius: 4px;
@@ -1782,7 +1791,7 @@ html.still .postcards .small {
   }
 }
 /* Pocket menu. Only the paper between the binding and the ticket scrolls. */
-dialog[data-kind=food]{width:min(670px,96vw);overflow:hidden}
+dialog[data-kind=food]{width:min(670px,96vw);overflow:hidden;background:var(--paper);color:var(--ink);color-scheme:light}
 [data-kind=food] .modal{padding:0}
 [data-kind=food] #content{height:min(850px,92dvh);display:grid;grid-template-rows:auto minmax(0,1fr) auto}
 .bookHead{padding:18px 6% 0}
