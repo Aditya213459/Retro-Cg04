@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Character, { CHARACTER_META } from './Characters';
-import { ACHIEVEMENTS, levelFromXp, xpForLevel, type Profile } from '../progression';
+import {
+  ACHIEVEMENTS, levelFromXp, xpForLevel, overallBest, tierForScore, albumRarity,
+  earnedTitles, TITLES, STREAK_HATS, type Profile,
+} from '../progression';
 import { MODES, buildQuestion, poolCounts, type ModeId } from '../../shared/questions';
 import { FACTS } from '../../shared/data';
 import { sfx } from '../audio';
@@ -125,6 +128,27 @@ function StatsPanel({ profile, onClose }: { profile: Profile; onClose: () => voi
   const acc = profile.totalAnswers ? Math.round((profile.correctAnswers / profile.totalAnswers) * 100) : 0;
   const winPct = profile.games ? Math.round((profile.wins / profile.games) * 100) : 0;
   const catEntries = Object.entries(profile.categoryStats).sort((a, b) => b[1].a - a[1].a).slice(0, 8);
+  const overall = overallBest(profile);
+  const perfectRounds = profile.history.filter((h) => h.perfectRound).length;
+  const scoreDays = useMemo(() => {
+    const byDay = new Map<string, number>();
+    for (const h of profile.history) {
+      const d = new Date(h.at);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      byDay.set(key, Math.max(byDay.get(key) || 0, h.score));
+    }
+    const out: { key: string; score: number }[] = [];
+    for (let i = 29; i >= 0; i--) {
+      const d = new Date(); d.setDate(d.getDate() - i);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      out.push({ key, score: byDay.get(key) || 0 });
+    }
+    return out;
+  }, [profile.history]);
+  const maxDayScore = Math.max(1, ...scoreDays.map((d) => d.score));
+  const rarityCounts = { Epic: 0, Rare: 0, Common: 0 } as Record<string, number>;
+  (profile.album || []).forEach((st) => { rarityCounts[albumRarity(st.text, st.category)] += 1; });
+  const weekFastestLive = !!(profile.fastestWeek && Date.now() - profile.fastestWeek.at <= 7 * 86400000);
   const days = useMemo(() => {
     const out: { date: string; n: number }[] = [];
     for (let i = 34; i >= 0; i--) {
@@ -169,10 +193,43 @@ function StatsPanel({ profile, onClose }: { profile: Profile; onClose: () => voi
           ['Matches', profile.games], ['Wins', `${profile.wins} (${winPct}%)`], ['Rounds', profile.roundsPlayed],
           ['Accuracy', `${acc}%`], ['Correct', profile.correctAnswers], ['Unique answers', profile.uniqueAnswers],
           ['Daily streak', `${profile.daily.playedDates.length} day(s)`], ['Daily best', profile.daily.bestScore || '—'],
+          ['Perfect rounds', perfectRounds], ['Overall best', overall ? overall.score : '—'],
+          ['Fastest correct', profile.fastestCorrect ? `${(profile.fastestCorrect.ms / 1000).toFixed(1)}s` : '—'],
         ].map(([l, v]) => (
           <div key={l as string} className="mini-card"><div className="mono" style={{ fontSize: '1.3rem', fontWeight: 600 }}>{v}</div><div style={{ fontWeight: 700, fontSize: '.78rem', textTransform: 'uppercase', opacity: .7 }}>{l}</div></div>
         ))}
       </div>
+
+      {profile.history.length > 0 && (
+        <div className="form-row" aria-label="Recent form">
+          <span className="form-label">Last 5 matches</span>
+          {profile.history.slice(0, 5).map((h, i) => (
+            <span key={i} className={`form-dot ${h.won ? 'w' : 'l'}`} title={`${h.mode} · ${new Date(h.at).toLocaleDateString()} · ${h.score} pts`}>{h.won ? 'W' : 'L'}</span>
+          ))}
+        </div>
+      )}
+
+      <h3 className="display" style={{ marginTop: 6 }}>🏆 Best score by mode</h3>
+      <div className="best-wall">
+        {MODES.map((m) => {
+          const b = profile.bestByMode?.[m.id];
+          const tier = b ? tierForScore(b.score) : null;
+          return (
+            <div key={m.id} className="best-cell">
+              <span className="best-mode" style={{ borderColor: m.color }}>{m.name}</span>
+              <strong className="mono">{b ? b.score : '—'}</strong>
+              {b && tier ? <span className="tier-chip">{tier.icon} {tier.label}</span> : <span className="field-hint">not played yet</span>}
+              {b && <small>{new Date(b.at).toLocaleDateString()}</small>}
+            </div>
+          );
+        })}
+      </div>
+      {profile.fastestCorrect && (
+        <p className="fastest-line" role="status">
+          ⚡ Fastest correct: <strong>{(profile.fastestCorrect.ms / 1000).toFixed(1)}s</strong> — “{profile.fastestCorrect.answer}” ({profile.fastestCorrect.category}, {new Date(profile.fastestCorrect.at).toLocaleDateString()})
+          {weekFastestLive && profile.fastestWeek ? ` · this week: ${(profile.fastestWeek.ms / 1000).toFixed(1)}s ⚡` : ''}
+        </p>
+      )}
 
       <h3 className="display">Knowledge strengths</h3>
       {catEntries.length ? (
@@ -180,7 +237,7 @@ function StatsPanel({ profile, onClose }: { profile: Profile; onClose: () => voi
           <div style={{ flex: '1 1 220px' }}>
             {catEntries.map(([cat, st]) => (
               <div key={cat} style={{ marginBottom: 9 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: '.88rem' }}><span>{cat}</span><span className="mono">{st.c}/{st.a}</span></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: '.88rem' }}><span>{cat}</span><span className="mono">{st.c}/{st.a} · {st.a ? Math.round((st.c / st.a) * 100) : 0}%</span></div>
                 <div className="stat-bar"><div style={{ width: `${st.a ? (st.c / st.a) * 100 : 0}%` }} /></div>
               </div>
             ))}
@@ -189,12 +246,26 @@ function StatsPanel({ profile, onClose }: { profile: Profile; onClose: () => voi
         </div>
       ) : <p className="field-hint">Play a match or two — your category strengths will appear here.</p>}
 
+      <h3 className="display" style={{ marginTop: 18 }}>📈 Score — last 30 days</h3>
+      <div className="score-graph" role="img" aria-label="Best score per day for the last 30 days">
+        {scoreDays.map((d) => (
+          <span key={d.key} className="sg-barwrap" title={`${d.key}: ${d.score ? d.score + ' pts' : 'no matches'}`}>
+            <i className="sg-bar" style={{ height: d.score ? `${Math.max(10, (d.score / maxDayScore) * 100)}%` : '5%' }} />
+          </span>
+        ))}
+      </div>
+      <p className="field-hint">Best score each day (bars). Empty slot = no matches that day.</p>
+
       <h3 className="display" style={{ marginTop: 18 }}>Activity — last 35 days</h3>
       <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }} aria-label="Activity calendar">
         {days.map((d) => (
           <span key={d.date} title={`${d.date}: ${d.n} match(es)`} style={{ width: 22, height: 22, borderRadius: 5, border: '2px solid var(--ink)', background: d.n ? 'var(--grass)' : '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '.62rem', fontWeight: 800 }}>{d.n || ''}</span>
         ))}
       </div>
+
+      {(profile.album?.length || 0) > 0 && (
+        <p className="field-hint" style={{ marginTop: 14 }}>🏷️ Rare-answer album: <strong>{rarityCounts.Epic} Epic ✦ {rarityCounts.Rare} Rare ✦ {rarityCounts.Common} Common</strong> ({profile.album.length} total)</p>
+      )}
 
       <h3 className="display" style={{ marginTop: 18 }}>Achievements ({profile.achievements.length}/{ACHIEVEMENTS.length})</h3>
       <div className="ach-grid">
@@ -220,16 +291,72 @@ function StatsPanel({ profile, onClose }: { profile: Profile; onClose: () => voi
 function CharactersPanel({ profile, onSaveProfile, onClose }: { profile: Profile; onSaveProfile: (p: Profile) => void; onClose: () => void }) {
   const [draft, setDraft] = useState(profile);
   const save = () => { onSaveProfile(draft); sfx('ready'); onClose(); };
+  const COLORS = ['#F33B24', '#244BFF', '#52B86A', '#FFDA45', '#FF91B8', '#171717'];
+  const BASE_ACC = [
+    { id: 'none', label: 'None' }, { id: 'cap', label: 'Cap' }, { id: 'bow', label: 'Bow' },
+    { id: 'shades', label: 'Shades' }, { id: 'star', label: 'Star' }, { id: 'medal', label: 'Medal' },
+    { id: 'santa', label: 'Santa 🎅' },
+  ];
+  const unlockedHats = STREAK_HATS.filter((h) => (profile.hatsUnlocked || []).includes(h.id));
+  const lockedHats = STREAK_HATS.filter((h) => !(profile.hatsUnlocked || []).includes(h.id));
+  const earned = earnedTitles(profile);
+  const lockedTitles = TITLES.filter((t) => !earned.some((e) => e.id === t.id));
+  const lvl = levelFromXp(profile.xp || 0);
   return (
-    <Modal title="Characters" sub="Sixteen originals. Pick a favourite; cosmetics are earned-looking but purely decorative — no gameplay edges." onClose={onClose}>
-      <div className="char-grid">
-        {CHARACTER_META.map((m, i) => (
-          <button key={m.name} type="button" className={`char-cell ${draft.characterId === i ? 'selected' : ''}`} onClick={() => setDraft({ ...draft, characterId: i })} aria-pressed={draft.characterId === i}>
-            <Character id={i} color={draft.color} accessory={draft.accessory} size={58} mood={draft.characterId === i ? 'happy' : 'idle'} />
-            <span className="char-name">{i + 1}. {m.name}</span>
-            <span style={{ fontSize: '.66rem', opacity: .75, textAlign: 'center', lineHeight: 1.15 }}>{m.trait}</span>
-          </button>
-        ))}
+    <Modal title="Characters & wardrobe" sub="Sixteen originals. Pick a favourite, dress it up, earn a title — purely decorative, zero gameplay edges, forever." onClose={onClose}>
+      <div className="wardrobe-preview">
+        <Character id={draft.characterId} color={draft.color} accessory={draft.accessory} size={118} mood="happy" />
+        <div>
+          <div className="display" style={{ fontWeight: 800, fontSize: '1.25rem' }}>{draft.name.trim() || 'Player'} · Lv {lvl}</div>
+          {draft.title && <div><span className="chip title-chip">{draft.title}</span></div>}
+          <div className="field-hint">{CHARACTER_META[draft.characterId].name} · {CHARACTER_META[draft.characterId].trait}</div>
+          <div className="field-hint">Colour</div>
+          <div className="swatch-row">
+            {COLORS.map((c) => (
+              <button key={c} type="button" aria-label={`Colour ${c}`} className={`swatch ${draft.color === c ? 'selected' : ''}`} style={{ background: c }} onClick={() => setDraft({ ...draft, color: c })} />
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="field">
+        <span className="field-label">Accessory & hats</span>
+        <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
+          {BASE_ACC.map((a) => (
+            <button key={a.id} type="button" className={`chip ${draft.accessory === a.id ? 'selected' : ''}`} style={draft.accessory === a.id ? { background: 'var(--butter)' } : undefined} onClick={() => setDraft({ ...draft, accessory: a.id })}>{a.label}</button>
+          ))}
+          {unlockedHats.map((h) => (
+            <button key={h.id} type="button" className={`chip ${draft.accessory === h.id ? 'selected' : ''}`} style={draft.accessory === h.id ? { background: 'var(--butter)' } : undefined} onClick={() => setDraft({ ...draft, accessory: h.id })}>🎩 {h.label}</button>
+          ))}
+          {lockedHats.map((h) => (
+            <button key={h.id} type="button" className="chip locked" disabled title={`Unlock at a ${h.days}-day streak`}>🔒 {h.label}</button>
+          ))}
+        </div>
+        <span className="field-hint">Streak hats unlock at 3 / 7 / 30 days and show up on you in every lobby and match.</span>
+      </div>
+
+      <div className="field">
+        <span className="field-label">Title flair</span>
+        <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
+          <button type="button" className={`chip ${!draft.title ? 'selected' : ''}`} style={!draft.title ? { background: 'var(--butter)' } : undefined} onClick={() => setDraft({ ...draft, title: '' })}>No title</button>
+          {earned.map((t) => (
+            <button key={t.id} type="button" className={`chip ${draft.title === t.label ? 'selected' : ''}`} style={draft.title === t.label ? { background: 'var(--butter)' } : undefined} onClick={() => setDraft({ ...draft, title: t.label })}>{t.label}</button>
+          ))}
+        </div>
+        {lockedTitles.length > 0 && <span className="field-hint">Still to earn: {lockedTitles.map((t) => t.label).join(' · ')}</span>}
+      </div>
+
+      <div className="field" style={{ marginTop: 8 }}>
+        <span className="field-label">Character</span>
+        <div className="char-grid">
+          {CHARACTER_META.map((m, i) => (
+            <button key={m.name} type="button" className={`char-cell ${draft.characterId === i ? 'selected' : ''}`} onClick={() => setDraft({ ...draft, characterId: i })} aria-pressed={draft.characterId === i}>
+              <Character id={i} color={draft.color} accessory={draft.accessory} size={58} mood={draft.characterId === i ? 'happy' : 'idle'} />
+              <span className="char-name">{i + 1}. {m.name}</span>
+              <span style={{ fontSize: '.66rem', opacity: .75, textAlign: 'center', lineHeight: 1.15 }}>{m.trait}</span>
+            </button>
+          ))}
+        </div>
       </div>
       <div style={{ display: 'flex', gap: 10, marginTop: 16, flexWrap: 'wrap' }}>
         <button type="button" className="btn btn-vermilion" style={{ flex: 1 }} onClick={save}>Save character</button>

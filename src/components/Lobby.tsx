@@ -143,7 +143,7 @@ export default function Lobby({ view, onReady, onSettings, onStart, onLeave, onK
                     )}
                     {p.ready && <span className="ready-sign">ready!</span>}
                     <Character id={p.characterId} color={p.color} accessory={p.accessory} size={82} mood={mood as any} />
-                    <div className="seat-name">{p.name}{p.id === view.hostId ? ' ★host' : ''}{p.id === view.youId ? ' (you)' : ''}</div>
+                    <div className="seat-name">{p.name}{p.id === view.hostId ? ' ★host' : ''}{p.id === view.youId ? ' (you)' : ''}{p.title ? <div className="seat-title">{p.title}</div> : null}</div>
                     <div style={{ fontSize: '.68rem', fontWeight: 700, opacity: .75 }}>
                       {p.isBot ? 'practice bot' : !p.connected ? 'reconnecting…' : p.ready ? 'READY' : 'not ready'}
                     </div>

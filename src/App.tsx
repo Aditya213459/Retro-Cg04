@@ -8,7 +8,7 @@ import Panels, { type PanelKind } from './components/Panels';
 import Character from './components/Characters';
 import {
   loadProfile, saveProfile, computeAchievements, ACHIEVEMENTS,
-  applyStreakToday, hatsForStreak,
+  applyStreakToday, hatsForStreak, localDateKey, daysBetweenKeys, istDateKey, STREAK_HATS,
   type Profile,
 } from './progression';
 import { configureAudio, sfx, buzz } from './audio';
@@ -27,6 +27,12 @@ export default function App() {
   const [panel, setPanel] = useState<PanelKind | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [reactions, setReactions] = useState<FloatReaction[]>([]);
+  const [booted, setBooted] = useState(false);
+  const [bootGone, setBootGone] = useState(false);
+  const [freshAchs, setFreshAchs] = useState<string[]>([]);
+  const [milestone, setMilestone] = useState<{ streak: number; hats: string[] } | null>(null);
+  const [pbInfo, setPbInfo] = useState<{ oldScore: number; newScore: number; mode: string } | null>(null);
+  const [stickerPack, setStickerPack] = useState<{ text: string; category: string } | null>(null);
   const [inviteCode] = useState(() => new URLSearchParams(window.location.search).get('room')?.toUpperCase() || '');
   const [challenge, setChallenge] = useState<{ seed: string; mode: string } | null>(() => {
     const raw = new URLSearchParams(window.location.search).get('challenge');
@@ -83,7 +89,9 @@ export default function App() {
       sessionStorage.removeItem(SESSION_KEY);
       setView(null);
     });
+    const bootTimer = setTimeout(() => setBooted(true), 2600);
     socket.on('connect', () => {
+      setTimeout(() => setBooted(true), 700);
       try {
         const raw = sessionStorage.getItem(SESSION_KEY);
         if (raw) {
@@ -94,7 +102,7 @@ export default function App() {
         }
       } catch { /* ignore */ }
     });
-    return () => { socket.disconnect(); socketRef.current = null; };
+    return () => { clearTimeout(bootTimer); socket.disconnect(); socketRef.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -113,8 +121,13 @@ export default function App() {
 
   const profOf = (override?: Profile) => override || profileRef.current;
   const identityOf = (p: Profile) => ({
-    name: p.name.trim() || 'Player', characterId: p.characterId, color: p.color, accessory: p.accessory,
+    name: p.name.trim() || 'Player', characterId: p.characterId, color: p.color, accessory: p.accessory, title: p.title || '',
   });
+
+  const rememberRoom = (code: string, mode: string) => {
+    if (!code) return;
+    updateProfile({ ...profileRef.current, lastRoom: { code, mode, at: Date.now() } });
+  };
 
   const createFlow = async (settings: any, profOverride?: Profile, autoStart = false) => {
     setBusy(true);
@@ -123,6 +136,7 @@ export default function App() {
     setBusy(false);
     if (!res?.ok) { notify(res?.error || 'Could not create the room.', 'bad'); return; }
     storeSession(res);
+    rememberRoom(res.code, (settings as any)?.mode || 'mind-wars');
     sfx('join');
     if (autoStart) {
       await emitAck('setReady', { ready: true });
@@ -137,6 +151,7 @@ export default function App() {
     setBusy(false);
     if (!res?.ok) { notify(res?.error || 'Could not join that room.', 'bad'); return res; }
     storeSession(res);
+    rememberRoom(res.code, '');
     sfx('join');
     return res;
   };
@@ -147,6 +162,7 @@ export default function App() {
     setBusy(false);
     if (!res?.ok) { notify(res?.error || 'Quick match failed.', 'bad'); return; }
     storeSession(res);
+    rememberRoom(res.code, 'mind-wars');
     if (res.matched) notify('Matched into an open room — say hello!', 'good');
     else notify('No open room right now — we started one for you. Share the code!', 'info');
   };
@@ -172,6 +188,7 @@ export default function App() {
     const p = profileRef.current;
     const history = results.history || [];
     let correct = 0, answers = 0, uniques = 0, bluffFools = 0;
+    let fastestCand: { ms: number; at: number; answer: string; category: string } | null = null;
     const flags = new Set<string>();
     const categoryStats = { ...p.categoryStats };
     for (const round of history) {
@@ -181,6 +198,9 @@ export default function App() {
         const answered = e.answer && !String(e.answer).startsWith('(no');
         if (answered) answers += 1;
         if (e.correct) correct += 1;
+        if (e.correct && typeof e.elapsedMs === 'number' && e.elapsedMs > 0 && (!fastestCand || e.elapsedMs < fastestCand.ms)) {
+          fastestCand = { ms: Math.round(e.elapsedMs), at: Date.now(), answer: String(e.answer || '').slice(0, 40), category: cat };
+        }
         if (e.groupSize === 1 && e.correct) uniques += 1;
         if (e.foolingBonus) bluffFools += Math.round(e.foolingBonus / 40);
         if ((e.basePoints || 0) >= 100) flags.add('perfect-like');
@@ -211,7 +231,7 @@ export default function App() {
       comeback = maxDeficit >= 30;
     }
     const margin = contenders.length > 1 ? contenders[0].score - contenders[1].score : 0;
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDateKey();
     const daily = { ...p.daily };
     if (results.daily) {
       if (!daily.playedDates.includes(today)) daily.playedDates = [...daily.playedDates, today];
@@ -225,6 +245,8 @@ export default function App() {
     // ---- revamp: daily streak (any finished match), rare-answer album, rivals ----
     const streak = applyStreakToday(p.streak);
     const hatsUnlocked = hatsForStreak(streak.current, p.hatsUnlocked || []);
+    const newHatLines = hatsUnlocked.filter((h) => !(p.hatsUnlocked || []).includes(h))
+      .map((h) => STREAK_HATS.find((x) => x.id === h)?.label || h);
     const rivals = { ...(p.rivals || {}) };
     for (const s of results.standings) {
       if (s.id === meId || s.isBot || s.isSpectator) continue;
@@ -237,6 +259,7 @@ export default function App() {
       };
     }
     const album = [...(p.album || [])];
+    const newStickers: { text: string; category: string }[] = [];
     const seenAlbum = new Set(album.map((a) => a.text.toLowerCase()));
     for (const round of history) {
       if (round.mode !== 'odd-mind') continue;
@@ -245,6 +268,7 @@ export default function App() {
         const text = String(myEntry.canonical);
         if (!seenAlbum.has(text.toLowerCase())) {
           album.push({ text, category: round.category || 'Odd Mind', at: Date.now() });
+          newStickers.push({ text, category: round.category || 'Odd Mind' });
           seenAlbum.add(text.toLowerCase());
         }
       }
@@ -255,7 +279,17 @@ export default function App() {
       players: contenders.length, winnerName: winner?.name || '', at: Date.now(),
     };
 
-    const xpGain = 20 + correct * 2 + uniques * 5 + history.length * 2 + (won ? 30 : 5);
+    const modeKey = results.mode || view.settings?.mode || 'mind-wars';
+    const oldBest = p.bestByMode?.[modeKey]?.score || 0;
+    const isPB = meStanding.score > oldBest && meStanding.score > 0;
+    const bestByMode = { ...(p.bestByMode || {}) };
+    if (isPB) bestByMode[modeKey] = { score: meStanding.score, at: Date.now() };
+    const gapDays = p.streak.lastPlayedDate ? daysBetweenKeys(p.streak.lastPlayedDate, localDateKey()) : 0;
+    const xpGain = Math.round((20 + correct * 2 + uniques * 5 + history.length * 2 + (won ? 30 : 5)) * (gapDays >= 2 ? 2 : 1)) + (isPB ? 100 : 0);
+    const nowMs = Date.now();
+    const fastestCorrect = fastestCand && (!p.fastestCorrect || fastestCand.ms < p.fastestCorrect.ms) ? fastestCand : (p.fastestCorrect || null);
+    const weekAlive = !!(p.fastestWeek && nowMs - p.fastestWeek.at <= 7 * 86400000);
+    const fastestWeek = fastestCand && (!weekAlive || fastestCand.ms < (p.fastestWeek as any).ms) ? fastestCand : (weekAlive ? p.fastestWeek : null);
     const next: Profile = {
       ...p,
       xp: p.xp + xpGain,
@@ -266,7 +300,7 @@ export default function App() {
       totalAnswers: p.totalAnswers + answers,
       uniqueAnswers: p.uniqueAnswers + uniques,
       categoryStats,
-      daily, streak, rivals, album: album.slice(-80), lastMatch, hatsUnlocked,
+      daily, streak, rivals, album: album.slice(-80), lastMatch, hatsUnlocked, bestByMode, fastestCorrect, fastestWeek,
       history: [{
         code: view.code, at: Date.now(), mode: results.mode || 'mind-wars',
         rounds: history.length, place: contenders.findIndex((s: any) => s.id === meId) + 1 || 0,
@@ -283,6 +317,18 @@ export default function App() {
     next.achievements = computeAchievements(next, { bluffFools, flags: matchFlags });
     const fresh = next.achievements.filter((id) => !before.has(id));
     updateProfile(next);
+    if (isPB) setPbInfo({ oldScore: oldBest, newScore: meStanding.score, mode: modeKey });
+    if ((streak.current !== p.streak.current && [3, 7, 14, 30, 100].includes(streak.current)) || newHatLines.length) {
+      setMilestone({ streak: streak.current, hats: newHatLines });
+    }
+    if (won && newStickers.length) setStickerPack(newStickers[newStickers.length - 1]);
+    // Daily leaderboard: post to today's IST daily seed so Home can show the Top 5.
+    if (results.daily && !view.dailyPractice) {
+      fetch('/api/challenge/score', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ seed: `daily-${istDateKey()}`, name: p.name.trim() || 'Player', score: meStanding.score }),
+      }).catch(() => { /* offline */ });
+    }
     // Challenge Link: post this run's score to the shared seed leaderboard.
     const chSeed = (view.settings as any)?.challengeSeed as string | undefined;
     if (chSeed) {
@@ -299,13 +345,18 @@ export default function App() {
       }).catch(() => { /* offline */ });
     }
     if (fresh.length) {
-      setTimeout(() => {
-        notify(`🏆 Achievement unlocked: ${fresh.map((id) => ACHIEVEMENTS.find((a) => a.id === id)?.name || id).join(', ')}`, 'power');
-        sfx('win');
-      }, 900);
+      setFreshAchs(fresh);
+      sfx('win');
+      setTimeout(() => setFreshAchs([]), 6500);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view?.results]);
+
+  useEffect(() => {
+    if (!booted || bootGone) return;
+    const t = setTimeout(() => setBootGone(true), 550);
+    return () => clearTimeout(t);
+  }, [booted, bootGone]);
 
   const rootClass = [
     `ts-${profile.settings.textSize}`,
@@ -325,6 +376,7 @@ export default function App() {
           </button>
           <span className="chip mono" aria-label={`Room ${view.code}`}>ROOM {view.code}</span>
           {view.settings.daily && <span className="chip" style={{ background: 'var(--butter)' }}>DAILY</span>}
+          {profile.title && <span className="chip title-chip">{profile.title}</span>}
           <span className="conn-dot chip" style={{ background: 'var(--grass)' }}>● connected</span>
         </header>
       )}
@@ -360,6 +412,50 @@ export default function App() {
         </div>
       )}
 
+      {!bootGone && (
+        <div className={`loading-screen ${booted ? 'fade-out' : ''}`} role="status" aria-label="Loading OFFBEAT">
+          <div className="load-word" aria-hidden="true">{'OFFBEAT'.split('').map((l, i) => <span key={i} style={{ animationDelay: `${i * 0.12}s` }}>{l}</span>)}</div>
+          <Character id={3} color="#F33B24" size={84} mood="celebrating" />
+          <div className="load-bar" aria-hidden="true"><span /></div>
+          <p>Shuffling the odd questions…</p>
+        </div>
+      )}
+
+      {freshAchs.length > 0 && (
+        <div className="ach-stamps" role="status" aria-live="polite">
+          {freshAchs.map((id) => (
+            <div key={id} className="ach-stamp">
+              <strong>🏆 {ACHIEVEMENTS.find((a) => a.id === id)?.name || id}</strong>
+              <small>{ACHIEVEMENTS.find((a) => a.id === id)?.desc || ''}</small>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {milestone && (
+        <div className="modal-backdrop stamp-backdrop" onClick={() => setMilestone(null)} role="presentation">
+          <div className="modal-card stamp-card" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Streak milestone">
+            <div className="stamp-big">🔥 {milestone.streak}</div>
+            <h2 className="modal-title" style={{ textAlign: 'center' }}>{milestone.streak}-day streak!</h2>
+            <p style={{ textAlign: 'center', fontWeight: 700 }}>
+              {milestone.hats.length ? <>🎩 New hat unlocked: {milestone.hats.join(', ')}</> : 'Your streak keeps burning. The hats get shinier from here.'}
+            </p>
+            <button type="button" className="btn btn-vermilion" style={{ width: '100%' }} onClick={() => setMilestone(null)}>Keep burning →</button>
+          </div>
+        </div>
+      )}
+
+      {stickerPack && (
+        <div className="modal-backdrop stamp-backdrop" onClick={() => setStickerPack(null)} role="presentation">
+          <div className="modal-card stamp-card sticker-pack-card" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="New rare answer sticker">
+            <p className="hand-note" style={{ textAlign: 'center' }}>mystery sticker pack! ✦</p>
+            <div className="pack-sticker">🏷️ “{stickerPack.text}”</div>
+            <p style={{ textAlign: 'center', fontWeight: 700 }}>A brand-new rare answer for your album ({stickerPack.category}). Nobody else in that room said it.</p>
+            <button type="button" className="btn btn-cobalt" style={{ width: '100%' }} onClick={() => setStickerPack(null)}>Collect it →</button>
+          </div>
+        </div>
+      )}
+
       {!inRoom && (
         <Home
           profile={profile}
@@ -390,6 +486,7 @@ export default function App() {
             if (patch.color) local.color = patch.color;
             if (patch.name) local.name = patch.name;
             if (patch.accessory != null) local.accessory = patch.accessory;
+            if (patch.title != null) local.title = patch.title;
             updateProfile(local);
           }}
           onReaction={(preset) => socketRef.current?.emit('reaction', { preset })}
@@ -406,6 +503,7 @@ export default function App() {
           onAdvance={() => { void emitAck('advancePhase', {}); }}
           onLeave={() => void leaveFlow()}
           nowFn={serverNow}
+          myBestScore={(profile.bestByMode?.[view.settings?.mode || 'mind-wars']?.score) || 0}
           onStealBet={async () => emitAck('stealBet', {})}
           onWager={async (amount: number) => emitAck('placeWager', { amount })}
         />
@@ -419,6 +517,7 @@ export default function App() {
           onRematch={async () => { const r = await emitAck('rematch', {}); if (r?.ok === false) notify(r.error, 'bad'); }}
           onBackLobby={async () => { const r = await emitAck('backToLobby', {}); if (r?.ok === false) notify(r.error, 'bad'); }}
           onLeave={() => void leaveFlow()}
+          pbInfo={pbInfo}
         />
       )}
 

@@ -4,6 +4,7 @@ import Character, { CHARACTER_META } from './Characters';
 import type { Profile } from '../progression';
 import {
   localDateKey, shiftDateKey, isHolidaySeason, topRival, STREAK_HATS,
+  daysBetweenKeys, istDateKey, levelFromXp, xpForLevel, overallBest, tierForScore, albumRarity,
 } from '../progression';
 import { modeMeta } from '../../shared/questions';
 import { t } from '../i18n';
@@ -36,6 +37,29 @@ const ODD_PROMPTS = [
   'Name a fictional school subject.',
 ];
 const THEMES = ['Bollywood Night', 'Cricket Fever', 'Space Oddities', 'Foodie Week', 'Chhattisgarh Pride', 'Brain Teasers'];
+const MODE_DIFFICULTY: Record<string, number> = {
+  'odd-mind': 2, 'brain-bridge': 2, estimate: 2, bluff: 3, 'category-chaos': 2, survival: 3,
+  chain: 2, 'who-knows': 1, pixel: 3, timeline: 2, 'odd-one': 1, 'higher-lower': 1,
+  'two-truths': 2, speed: 2, 'mind-wars': 2, 'fake-friend': 3, 'santa-sack': 1,
+};
+const MODE_EMOJI: Record<string, string> = {
+  'odd-mind': '💬', 'brain-bridge': '🌉', estimate: '🎯', bluff: '🤥', 'category-chaos': '🌀',
+  survival: '🏝️', chain: '🔗', 'who-knows': '🧠', pixel: '🖼️', timeline: '🕰️', 'odd-one': '👀',
+  'higher-lower': '⬆️', 'two-truths': '🤐', speed: '⚡', 'mind-wars': '⭐', 'fake-friend': '👺', 'santa-sack': '🎅',
+};
+const SPOTLIGHT_MODES = ['fake-friend', 'speed', 'survival', 'pixel', 'timeline', 'odd-one'];
+function diffDots(mode: string): string {
+  const n = MODE_DIFFICULTY[mode] || 2;
+  return '●'.repeat(n) + '○'.repeat(3 - n);
+}
+function seasonSkin(d: Date = new Date()): { id: string; label: string } {
+  const md = (d.getMonth() + 1) * 100 + d.getDate();
+  if (md >= 1220 || md <= 102) return { id: 'holiday', label: "Santa's Sack Season" };
+  if (md >= 1015 && md <= 1115) return { id: 'festive', label: 'Festive Lights' };
+  if (md >= 328 && md <= 531) return { id: 'cricket', label: 'Cricket Season' };
+  if (md >= 615 && md <= 930) return { id: 'monsoon', label: 'Monsoon' };
+  return { id: 'classic', label: '' };
+}
 const ODD_KEY = 'offbeat-odd-v1';
 const VOTE_KEY = 'offbeat-theme-vote-v1';
 
@@ -63,7 +87,7 @@ interface HomeProps {
   busy: boolean;
 }
 
-type Intent = 'friends' | 'join' | 'daily' | 'solo' | 'quick' | 'santa' | 'fake' | null;
+type Intent = 'friends' | 'join' | 'daily' | 'solo' | 'quick' | 'santa' | 'fake' | 'spotlight' | null;
 
 export function SetupModal({ profile, title, cta, onClose, onConfirm }: {
   profile: Profile; title: string; cta: string;
@@ -134,11 +158,12 @@ function useDailyCountdown() {
   const [left, setLeft] = useState('');
   useEffect(() => {
     const tick = () => {
-      const now = new Date();
-      const next = new Date(now); next.setUTCDate(next.getUTCDate() + 1); next.setUTCHours(0, 0, 0, 0);
-      const diff = next.getTime() - now.getTime();
-      const h = Math.floor(diff / 3600000), mi = Math.floor(diff / 60000) % 60, s = Math.floor(diff / 1000) % 60;
-      setLeft(`${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}:${String(s).padStart(2, '0')}`);
+      const nowMs = Date.now();
+      const ist = new Date(nowMs + 330 * 60000);
+      const next = Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate() + 1) - 330 * 60000;
+      const diff = Math.max(0, next - nowMs);
+      const h = Math.floor(diff / 3600000), mi = Math.floor(diff / 60000) % 60, sec = Math.floor(diff / 1000) % 60;
+      setLeft(`${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}:${String(sec).padStart(2, '0')}`);
     };
     tick();
     const id = setInterval(tick, 1000);
@@ -178,6 +203,10 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
   const [votePick, setVotePick] = useState<string | null>(null);
   const [challengeLink, setChallengeLink] = useState('');
   const [challengeCopied, setChallengeCopied] = useState(false);
+  const [tickIdx, setTickIdx] = useState(0);
+  const [dailyScores, setDailyScores] = useState<any[]>([]);
+  const [burst, setBurst] = useState(0);
+  const [spotMode] = useState(() => SPOTLIGHT_MODES[Math.abs([...localDateKey()].reduce((a, c) => a + c.charCodeAt(0), 0)) % SPOTLIGHT_MODES.length]);
   const [introDone, setIntroDone] = useState(() => {
     if (typeof window === 'undefined') return true;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -203,6 +232,94 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
     });
   }, [profile.streak?.days, todayKey]);
 
+  const season = seasonSkin();
+  const overall = overallBest(profile);
+  const lvl = levelFromXp(profile.xp || 0);
+  const xpPct = Math.min(100, Math.max(0, (((profile.xp || 0) - xpForLevel(lvl)) / Math.max(1, xpForLevel(lvl + 1) - xpForLevel(lvl))) * 100));
+  const goldCount = Object.values(profile.bestByMode || {}).filter((b) => b.score >= 650).length;
+  const topBests = Object.entries(profile.bestByMode || {}).sort((a, b) => b[1].score - a[1].score).slice(0, 3);
+  const monthInfo = useMemo(() => {
+    const parts = todayKey.split('-').map(Number);
+    const y = parts[0], m = parts[1];
+    const first = new Date(y, m - 1, 1);
+    const blanks = first.getDay();
+    const lastDay = new Date(y, m, 0).getDate();
+    const daysSet = new Set(profile.streak?.days || []);
+    const arr = Array.from({ length: lastDay }, (_, i) => {
+      const key = `${y}-${String(m).padStart(2, '0')}-${String(i + 1).padStart(2, '0')}`;
+      return { key, day: i + 1, inked: daysSet.has(key), today: key === todayKey };
+    });
+    return { blanks, arr, inkedCount: arr.filter((d) => d.inked).length, monthName: first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) };
+  }, [profile.streak?.days, todayKey]);
+  const freezeRem = streakNow % 7;
+  const freezeIn = profile.streak?.freezeAvailable ? 0 : (freezeRem === 0 ? 7 : 7 - freezeRem);
+  const freezePct = profile.streak?.freezeAvailable ? 100 : Math.min(100, (freezeRem / 7) * 100);
+  const ladder = [
+    { d: 1, icon: '🌱', label: 'XP boost' }, { d: 3, icon: '🎉', label: 'Party Hat' },
+    { d: 7, icon: '👑', label: 'Crown' }, { d: 14, icon: '🏷️', label: 'Title' }, { d: 30, icon: '😇', label: 'Halo' },
+  ];
+  const achProgress = [
+    { label: 'Daily Debut', cur: Math.min(1, profile.daily?.playedDates?.length || 0), goal: 1 },
+    { label: 'Three-Day Streak', cur: Math.min(3, streakNow), goal: 3 },
+    { label: 'Week of Wonders', cur: Math.min(7, streakNow), goal: 7 },
+    { label: 'Daily Champion 400+', cur: Math.min(400, profile.daily?.bestScore || 0), goal: 400 },
+  ];
+  const comebackPending = !!profile.streak?.lastPlayedDate && daysBetweenKeys(profile.streak.lastPlayedDate, todayKey) >= 2 && !playedToday;
+  const oddStreakDays = (() => {
+    const keys = new Set(Object.keys(oddRecord));
+    let cur: string | null = keys.has(todayKey) ? todayKey : (keys.has(yesterdayKey) ? yesterdayKey : null);
+    let n = 0;
+    while (cur && keys.has(cur)) { n += 1; cur = shiftDateKey(cur, -1); }
+    return n;
+  })();
+  const themeToday = THEMES[[...todayKey].reduce((a, c) => a + c.charCodeAt(0), 0) % THEMES.length];
+  const tickerMessages = [
+    `🎨 Today's theme: ${themeToday}`,
+    dailyScores[0] ? `🏆 Daily leader: ${dailyScores[0].name} · ${dailyScores[0].score}` : `📅 Daily resets in ${dailyLeft} IST`,
+    streakNow > 0 ? (playedToday ? `🔥 ${streakNow}-day streak — today inked ✓` : `🔥 ${streakNow}-day streak — play today to keep it!`) : '✨ New here? Tap the characters, they talk.',
+    openRooms.length > 0 ? `🏠 ${openRooms.length} public room${openRooms.length === 1 ? '' : 's'} waiting below` : '⚡ Quick Match finds you a room in seconds',
+    season.label ? `${season.id === 'holiday' ? '🎄' : '✨'} ${season.label} is on` : '🎮 17 modes · 5,172 questions · zero downloads',
+  ];
+  const greeting = profile.name.trim()
+    ? `Hey ${profile.name.trim()} 👋${playedToday ? ' — streak inked today ✓' : streakNow > 0 ? ' — your streak is waiting 👀' : ' — ready for chaos?'}`
+    : 'Hey, player 👋 — ready for chaos?';
+  const isMonday = new Date().getDay() === 1;
+  const weekAgo = shiftDateKey(todayKey, -6);
+  const mondayPlayed = (profile.streak?.days || []).filter((d) => d >= weekAgo).length;
+  const albumLast7 = (profile.album || []).filter((a) => Date.now() - a.at <= 7 * 86400000).length;
+  const rc: Record<string, number> = { Epic: 0, Rare: 0, Common: 0 };
+  (profile.album || []).forEach((st) => { rc[albumRarity(st.text, st.category)] += 1; });
+  const albumRarityLine = `${rc.Epic} Epic ✦ ${rc.Rare} Rare ✦ ${rc.Common} Common`;
+  const dailyLeadMine = !!dailyScores[0] && (profile.daily?.bestScore || 0) > 0
+    && dailyScores[0].name === (profile.name.trim() || 'Player') && dailyScores[0].score === profile.daily.bestScore;
+  const recentRoom = profile.lastRoom && profile.lastRoom.code && Date.now() - profile.lastRoom.at < 2 * 3600000 ? profile.lastRoom : null;
+  const recentMins = recentRoom ? Math.max(1, Math.round((Date.now() - recentRoom.at) / 60000)) : 0;
+  const spotlightMeta = modeMeta(spotMode as any);
+  const seasonalBanner = (() => {
+    const nowD = new Date();
+    const todayUtc = Date.UTC(nowD.getFullYear(), nowD.getMonth(), nowD.getDate());
+    const daysUntil = (mo: number, day: number) => {
+      let diff = Math.round((Date.UTC(nowD.getFullYear(), mo - 1, day) - todayUtc) / 86400000);
+      if (diff < 0) diff += 365;
+      return diff;
+    };
+    if (season.id === 'festive' || season.id === 'cricket' || season.id === 'monsoon') {
+      const ends: Record<string, [number, number]> = { festive: [11, 15], cricket: [5, 31], monsoon: [9, 30] };
+      const e = ends[season.id];
+      const diff = Math.round((Date.UTC(nowD.getFullYear(), e[0] - 1, e[1]) - todayUtc) / 86400000);
+      const icons: Record<string, string> = { festive: '🪔', cricket: '🏏', monsoon: '🌧️' };
+      return { icon: icons[season.id], title: `${season.label} is live!`, sub: `Ends in ${diff} day${diff === 1 ? '' : 's'} — play it with your crew.`, action: 'friends' };
+    }
+    const cands = [
+      { d: daysUntil(10, 15), label: 'Festive Lights', icon: '🪔', action: 'friends' },
+      { d: daysUntil(3, 28), label: 'Cricket Season', icon: '🏏', action: 'friends' },
+      { d: daysUntil(6, 15), label: 'Monsoon', icon: '🌧️', action: 'friends' },
+      { d: daysUntil(12, 20), label: "Santa's Sack returns", icon: '🎅', action: 'santa' },
+    ].sort((a, b) => a.d - b.d);
+    const c = cands[0];
+    return c && c.d <= 30 ? { icon: c.icon, title: `${c.label} in ${c.d} day${c.d === 1 ? '' : 's'}`, sub: 'Get your crew ready.', action: c.action } : null;
+  })();
+
   // Friday theme vote (stored on this device)
   const isFriday = new Date().getDay() === 5;
   const mondayKey = shiftDateKey(todayKey, -((new Date().getDay() + 6) % 7));
@@ -223,6 +340,21 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
     } catch { /* offline — card still answers locally */ }
   };
   useEffect(() => { void loadOdd(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+
+  useEffect(() => {
+    const id = setInterval(() => setTickIdx((v) => v + 1), 4000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Today's daily leaderboard (IST seed, shared with the match-save post)
+  useEffect(() => {
+    let alive = true;
+    fetch(`/api/challenge/scores?seed=${encodeURIComponent('daily-' + istDateKey())}`)
+      .then((r) => r.json())
+      .then((j) => { if (alive && Array.isArray(j?.scores)) setDailyScores(j.scores); })
+      .catch(() => { /* offline */ });
+    return () => { alive = false; };
+  }, []);
 
   // Classifieds: real public lobby rooms from this server
   useEffect(() => {
@@ -293,15 +425,17 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
     else if (it === 'solo') onSolo(p);
     else if (it === 'quick') onQuick(p);
     else if (it === 'santa') onCreate({ mode: 'santa-sack', rounds: 8 }, p);
+    else if (it === 'spotlight') onCreate({ mode: spotMode, rounds: 5 }, p);
     else if (it === 'fake') onCreate({ mode: 'fake-friend', rounds: 5 }, p);
   };
 
-  const intentTitle = intent === 'friends' ? 'Create your room' : intent === 'join' ? `Join room ${fullCode}` : intent === 'daily' ? "Today's daily challenge" : intent === 'solo' ? 'Solo practice' : intent === 'santa' ? "Santa's Sack 🎄" : intent === 'fake' ? 'Fake Friend 👺' : 'Quick match';
-  const intentCta = intent === 'friends' ? 'Create room' : intent === 'join' ? 'Join room' : intent === 'daily' ? 'Play today’s daily' : intent === 'solo' ? 'Start practicing' : intent === 'santa' ? 'Ho ho ho — create!' : intent === 'fake' ? 'Create (needs 3+ players!)' : 'Find a match';
+  const intentTitle = intent === 'friends' ? 'Create your room' : intent === 'join' ? `Join room ${fullCode}` : intent === 'daily' ? "Today's daily challenge" : intent === 'solo' ? 'Solo practice' : intent === 'santa' ? "Santa's Sack 🎄" : intent === 'spotlight' ? `Tonight's Spotlight — ${modeMeta(spotMode as any).name}` : intent === 'fake' ? 'Fake Friend 👺' : 'Quick match';
+  const intentCta = intent === 'friends' ? 'Create room' : intent === 'join' ? 'Join room' : intent === 'daily' ? 'Play today’s daily' : intent === 'solo' ? 'Start practicing' : intent === 'santa' ? 'Ho ho ho — create!' : intent === 'spotlight' ? `Play ${modeMeta(spotMode as any).name} →` : intent === 'fake' ? 'Create (needs 3+ players!)' : 'Find a match';
 
   const pokeChar = (id: number) => {
     const lines = SPEECH[id] || ['Hello!'];
     setSpeech({ id, text: lines[Math.floor(Math.random() * lines.length)] });
+    setBurst(Date.now());
     sfx('join'); buzz(12);
   };
 
@@ -369,6 +503,7 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
             <button type="button" className="avatar-menu-btn" onClick={() => { setMenuOpen((v) => !v); sfx('click'); }} aria-haspopup="menu" aria-expanded={menuOpen}>
               <Character id={profile.characterId} color={profile.color} accessory={profile.accessory} size={38} mood="happy" />
               <span className="avatar-name">{profile.name.trim() || 'Player'}</span>
+              {profile.title && <span className="chip title-chip">{profile.title}</span>}
               <span aria-hidden>▾</span>
             </button>
             {streakNow > 0 && <span className="chip streak-chip" title={`${t(lang, 'bestStreak')} ${profile.streak.best}`}>🔥 {streakNow}</span>}
@@ -409,12 +544,44 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
           </div>
         )}
 
+        {seasonalBanner && !holiday && (
+          <div className="season-banner" role="status">
+            <span>{seasonalBanner.icon} <strong>{seasonalBanner.title}</strong> {seasonalBanner.sub}</span>
+            <button type="button" className="btn btn-sm btn-cobalt" disabled={busy}
+              onClick={() => seasonalBanner.action === 'santa' ? openIntent('santa') : openIntent('friends')}>Get ready →</button>
+          </div>
+        )}
+
+        {comebackPending && (
+          <div className="comeback-banner" role="status">
+            <span>👋 <strong>Welcome back!</strong> Your next finished match earns <strong>2× XP</strong> — shake off the rust, hero.</span>
+          </div>
+        )}
+
+        {streakNow > 0 && !playedToday && new Date().getHours() >= 20 && (
+          <div className="atrisk-banner" role="alert">
+            <span>⚠️ <strong>Streak at risk!</strong> Play one game before midnight or lose your {streakNow}-day streak.</span>
+            <button type="button" className="btn btn-sm btn-vermilion" disabled={busy} onClick={() => openIntent('daily')}>Save it — today's daily</button>
+          </div>
+        )}
+
         {/* ---------- hero ---------- */}
-        <section className="home-hero">
+        <section className={`home-hero season-${season.id}`}>
+          <span className="doodle d1" aria-hidden="true">★</span>
+          <span className="doodle d2" aria-hidden="true">?</span>
+          <span className="doodle d3" aria-hidden="true">🔥</span>
           <h1 className="wordmark" aria-label="OFFBEAT">
             {'OFFBEAT'.split('').map((l, i) => <span key={i} className="wm-letter">{l}</span>)}
           </h1>
+          <p className="home-greeting">{greeting}</p>
           <p className="home-tagline">Think different. Beat your friends.</p>
+          <div className="hero-ticker" role="status"><span key={tickIdx} className="ticker-item">{tickerMessages[tickIdx % tickerMessages.length]}</span></div>
+          <div className="hero-ribbon" aria-label="Your records">
+            {overall && <span className="chip ribbon-chip">🏆 PB {overall.score} · {modeMeta(overall.mode as any).name}</span>}
+            <span className="chip ribbon-chip">⭐ Lv {lvl}<span className="xp-mini" aria-hidden="true"><i style={{ width: `${xpPct}%` }} /></span></span>
+            {streakNow > 0 && <span className="chip ribbon-chip">🔥 {streakNow} day{streakNow === 1 ? '' : 's'}</span>}
+            {goldCount > 0 && <span className="chip ribbon-chip">🥇 {goldCount} Gold best{goldCount === 1 ? '' : 's'}</span>}
+          </div>
           <div className="hero-stage" aria-hidden="false">
             <button type="button" className="home-char bob-a" onClick={() => pokeChar(0)} aria-label="Squarelet says hello">
               <Character id={0} color={profile.characterId === 0 ? profile.color : '#244BFF'} size={84} mood={sulking ? 'sad' : 'nervous'} accessory={profile.characterId === 0 ? heroAccessory : undefined} />
@@ -426,6 +593,7 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
               <Character id={2} color="#FF91B8" size={76} mood="confident" />
             </button>
             {speech && <div className="home-speech">{speech.text}</div>}
+            {burst > 0 && <span key={burst} className="char-burst" aria-hidden="true">✨💥⭐</span>}
           </div>
           <p className="hand-note">psst — tap the characters. they talk.</p>
         </section>
@@ -435,7 +603,7 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
           <section className="hg-center" aria-label="Play">
             <button type="button" className="big-action ba-friends revamp-play" onClick={() => openIntent('friends')} disabled={busy}>
               <span className="ba-title">{t(lang, 'playFriends')}</span>
-              <span className="ba-sub">Create a room → share the 6-letter code → everyone&apos;s in. No account, no downloads.</span>
+              <span className="ba-sub">Create a room → share the 6-letter code → everyone&apos;s in. No account, no downloads. <span className="daily-chip">📅 Daily resets in <span key={dailyLeft} className="flip-num mono">{dailyLeft}</span> IST</span></span>
             </button>
 
             <div className="big-action ba-join revamp-join" >
@@ -466,7 +634,7 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
               <button type="button" className="quick-icon daily" onClick={() => openIntent('daily')} disabled={busy}>
                 <span className="qi-emoji" aria-hidden>📅</span>
                 <span className="qi-title">{t(lang, 'daily')}</span>
-                <span className="qi-sub mono">{dailyLeft}</span>
+                <span className="qi-sub mono"><span key={dailyLeft} className="flip-num">{dailyLeft}</span> IST</span>
               </button>
               <button type="button" className="quick-icon quick" onClick={() => openIntent('quick')} disabled={busy}>
                 <span className="qi-emoji" aria-hidden>⚡</span>
@@ -480,18 +648,54 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
               </button>
             </div>
 
-            <div className="special-modes">
+            <section className="paper-card daily-board" aria-label="Today's daily top scores">
+              <h2 className="card-title">🏆 Today&apos;s Daily Top 5</h2>
+              {dailyLeadMine && <p className="defend-line" role="status">🥇 Your {profile.daily.bestScore} leads today — defend it!</p>}
+              {dailyScores.length > 0 ? (
+                <ol className="daily-top">
+                  {dailyScores.slice(0, 5).map((r: any, i: number) => (
+                    <li key={i}><span>{['🥇', '🥈', '🥉', '4.', '5.'][i]} {r.name}</span><strong className="mono">{r.score}</strong></li>
+                  ))}
+                </ol>
+              ) : <p className="field-hint">No daily scores on this server yet today — set the bar!</p>}
+              <p className="field-hint">Your daily best: <strong>{profile.daily?.bestScore || '—'}</strong> · resets 12:00 AM IST</p>
+            </section>
+
+            {recentRoom && (
+              <div className="recent-room" role="status">
+                <span>↩️ <strong>Room {recentRoom.code}</strong>{recentRoom.mode ? ` · ${modeMeta(recentRoom.mode as any)?.name || recentRoom.mode}` : ''} · {recentMins} min ago</span>
+                <button type="button" className="btn btn-sm btn-cobalt" disabled={busy} onClick={() => { sfx('click'); void onJoin(recentRoom.code, undefined, profile); }}>Rejoin</button>
+              </div>
+            )}
+
+            <div className="special-modes mode-cards">
               {holiday && (
-                <button type="button" className="btn btn-vermilion" onClick={() => openIntent('santa')} disabled={busy}>🎅 Santa&apos;s Sack (holiday)</button>
+                <button type="button" className="mode-card" style={{ '--mc': '#F33B24' } as any} onClick={() => openIntent('santa')} disabled={busy}>
+                  <span className="mc-icon" aria-hidden>🎅</span>
+                  <span className="mc-text"><strong>Santa&apos;s Sack</strong><small>Gifts · coal · emoji carols · 8 rounds</small></span>
+                  <span className="mc-dots" aria-label="Difficulty 1 of 3">{diffDots('santa-sack')}</span>
+                </button>
               )}
-              <button type="button" className="btn" onClick={() => openIntent('fake')} disabled={busy}>👺 Fake Friend — spot the saboteur (3+ players)</button>
-              <button type="button" className="btn" disabled={busy} onClick={() => {
-                const seed = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-                setChallengeLink(`${window.location.origin}${window.location.pathname}?challenge=${seed}.mind-wars`);
-                setChallengeCopied(false);
-                sfx('power'); buzz(25);
-              }}>🔗 Challenge Link — same questions, beat my score</button>
+              <button type="button" className="mode-card" style={{ '--mc': '#171717' } as any} onClick={() => openIntent('fake')} disabled={busy}>
+                <span className="mc-icon" aria-hidden>👺</span>
+                <span className="mc-text"><strong>Fake Friend</strong><small>Spot the saboteur · 3+ players</small></span>
+                <span className="mc-dots" aria-label="Difficulty 3 of 3">{diffDots('fake-friend')}</span>
+              </button>
             </div>
+            <button type="button" className="spotlight-card" style={{ '--mc': spotlightMeta.color } as any} onClick={() => openIntent('spotlight')} disabled={busy}>
+              <span className="spot-chip">✨ Tonight&apos;s Spotlight</span>
+              <span className="spot-main">
+                <span className="mc-icon" aria-hidden>{MODE_EMOJI[spotMode] || '🎮'}</span>
+                <span className="mc-text"><strong>{spotlightMeta.name}</strong><small>{spotlightMeta.tagline} · ⏱ {spotlightMeta.duration}s a round</small></span>
+                <span className="mc-dots" aria-label={`Difficulty ${MODE_DIFFICULTY[spotMode] || 2} of 3`}>{diffDots(spotMode)}</span>
+              </span>
+            </button>
+            <button type="button" className="btn challenge-btn" disabled={busy} onClick={() => {
+              const seed = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+              setChallengeLink(`${window.location.origin}${window.location.pathname}?challenge=${seed}.mind-wars`);
+              setChallengeCopied(false);
+              sfx('power'); buzz(25);
+            }}>🔗 Challenge Link — same questions, beat my score</button>
             {challengeLink && (
               <div className="challenge-link-box" role="status">
                 <input className="input mono" readOnly value={challengeLink} aria-label="Your challenge link" onFocus={(e) => e.target.select()} />
@@ -509,7 +713,7 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
 
             {/* Today's Odd Question */}
             <section className="paper-card odd-card" aria-label={t(lang, 'oddToday')}>
-              <h2 className="card-title">💬 {t(lang, 'oddToday')}</h2>
+              <h2 className="card-title">💬 {t(lang, 'oddToday')} {oddStreakDays > 1 && <span className="chip streak-chip">🔥 {oddStreakDays}-day odd streak</span>}</h2>
               <p className="odd-prompt display">{oddPromptFor(todayKey)}</p>
               <p className="field-hint">{t(lang, 'oddSub')}</p>
               {myOddToday ? (
@@ -533,15 +737,55 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
           </section>
 
           <aside className="hg-left">
+            {isMonday && (
+              <section className="paper-card recap-card" aria-label="Weekly recap">
+                <h2 className="card-title">🗓️ Weekly recap</h2>
+                <p style={{ fontWeight: 700, margin: '4px 0' }}>You played <strong>{mondayPlayed}/7</strong> days last week{profile.daily?.bestScore ? ` · daily best ${profile.daily.bestScore}` : ''}{albumLast7 > 0 ? ` · ${albumLast7} new rare answer${albumLast7 === 1 ? '' : 's'} found 🏷️` : ''}</p>
+                <p className="field-hint">New week, new streak. Day 1 starts with any finished match.</p>
+              </section>
+            )}
+
+            {topBests.length > 0 && (
+              <section className="paper-card bests-card" aria-label="Personal bests">
+                <h2 className="card-title">🏆 Personal Bests</h2>
+                {topBests.map(([mode, b]) => (
+                  <div key={mode} className="best-row">
+                    <span>{MODE_EMOJI[mode] || '🎮'} {modeMeta(mode as any)?.name || mode}</span>
+                    <span className="tier-chip">{tierForScore(b.score).icon} {tierForScore(b.score).label}</span>
+                    <strong className="mono">{b.score}</strong>
+                  </div>
+                ))}
+                <button type="button" className="btn btn-text btn-sm" onClick={() => onOpenPanel('stats')}>View all bests →</button>
+              </section>
+            )}
             {(streakNow > 0 || (profile.streak?.days?.length ?? 0) > 0) && (
               <section className="paper-card streak-card" aria-label="Streak stamps">
                 <h2 className="card-title">🔥 {streakNow} {t(lang, 'streak')} <span className="field-hint">· {t(lang, 'bestStreak')} {profile.streak.best}</span></h2>
-                <div className="streak-stamps" role="img" aria-label={`Last 7 days: ${stamps.filter((s) => s.inked).length} played`}>
-                  {stamps.map((s) => (
-                    <span key={s.key} className={`stamp ${s.inked ? 'inked' : ''} ${s.today ? 'today' : ''}`} title={s.key}>
-                      <span className="stamp-day">{s.label}</span>
-                      <span className="stamp-mark">{s.inked ? '✓' : '·'}</span>
-                    </span>
+                <div className="streak-month" role="img" aria-label={`${monthInfo.monthName}: ${monthInfo.inkedCount} days played`}>
+                  <div className="sm-head"><strong>{monthInfo.monthName}</strong><span>{monthInfo.inkedCount} played</span></div>
+                  <div className="sm-grid">
+                    {Array.from({ length: monthInfo.blanks }, (_, i) => <span key={`b${i}`} className="sm-blank" />)}
+                    {monthInfo.arr.map((d) => (
+                      <span key={d.key} className={`sm-day ${d.inked ? 'inked' : ''} ${d.today ? 'today' : ''}`} title={`${d.key}${d.inked ? ' — played ✓' : ''}`}>{d.day}{d.inked ? '✓' : ''}</span>
+                    ))}
+                  </div>
+                </div>
+                <div className="reward-ladder" aria-label="Streak reward ladder">
+                  {ladder.map((r) => (
+                    <span key={r.d} className={streakNow >= r.d ? 'reached' : ''}>{r.icon} Day {r.d}<small>{r.label}</small></span>
+                  ))}
+                </div>
+                <div className="freeze-row">
+                  <span className="freeze-ring" style={{ '--p': `${freezePct}%` } as any} aria-hidden="true">{profile.streak?.freezeAvailable ? '🧊' : '❄️'}</span>
+                  <span>{profile.streak?.freezeAvailable ? 'Freeze ready — one missed day forgiven.' : `${freezeIn} day${freezeIn === 1 ? '' : 's'} to your next freeze 🧊`}</span>
+                </div>
+                <div className="ach-progress">
+                  {achProgress.map((r) => (
+                    <div key={r.label} className="prog-row">
+                      <span>{r.label}</span>
+                      <span className="prog-bar" role="img" aria-label={`${Math.min(r.cur, r.goal)} of ${r.goal}`}><i style={{ width: `${Math.min(100, (r.cur / r.goal) * 100)}%` }} /></span>
+                      <strong className="mono">{r.cur}/{r.goal}</strong>
+                    </div>
                   ))}
                 </div>
                 {!playedToday && streakNow > 0 && <p className="streak-warn" role="status">⚠️ {t(lang, 'streakWarn')}</p>}
@@ -556,9 +800,10 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
               <section className="paper-card album-card" aria-label={t(lang, 'album')}>
                 <h2 className="card-title">🏷️ {t(lang, 'album')} <span className="field-hint">({profile.album.length})</span></h2>
                 <p className="field-hint">Answers nobody else in the room gave. Pure, collectible oddness.</p>
+                <p className="field-hint">✦ {albumRarityLine}</p>
                 <div className="sticker-row">
                   {profile.album.slice(-8).map((st, i) => (
-                    <span key={i} className="sticker" title={`${st.category} · ${new Date(st.at).toLocaleDateString()}`}>{st.text}</span>
+                    <span key={i} className={`sticker rarity-${albumRarity(st.text, st.category).toLowerCase()}`} title={`${st.category} · ${albumRarity(st.text, st.category)} · ${new Date(st.at).toLocaleDateString()}`}>{st.text}</span>
                   ))}
                 </div>
               </section>

@@ -11,6 +11,7 @@ interface Props {
   onBackLobby: () => void;
   onLeave: () => void;
   notify: (text: string, kind?: string) => void;
+  pbInfo?: { oldScore: number; newScore: number; mode: string } | null;
 }
 
 interface Derived {
@@ -123,7 +124,7 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number)
   return lines;
 }
 
-export default function Results({ view, humour, onRematch, onBackLobby, onLeave, notify }: Props) {
+export default function Results({ view, humour, onRematch, onBackLobby, onLeave, notify, pbInfo }: Props) {
   const results = view.results || view.match?.results;
   const ref = useRef<HTMLDivElement>(null);
   const [includeAnswers, setIncludeAnswers] = useState(false);
@@ -231,6 +232,9 @@ export default function Results({ view, humour, onRematch, onBackLobby, onLeave,
           <div className="nm-name">The OFFBEAT Times</div>
           <div className="nm-sub"><span>{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span><span>Vol. 1 · No. {results.roundsPlayed || results.history.length}</span><span>Price: one rematch</span></div>
         </div>
+        {pbInfo && (
+          <div className="pb-stamp" role="status">🏆 NEW PERSONAL BEST! <span className="mono">{pbInfo.oldScore} → {pbInfo.newScore}</span></div>
+        )}
         <h1 className="news-headline">{d.headline}</h1>
         <p className="news-dek">{d.dek}</p>
 

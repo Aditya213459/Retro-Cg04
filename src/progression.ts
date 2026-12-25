@@ -45,6 +45,12 @@ export interface Profile {
   album: AlbumSticker[];
   lastMatch: LastMatch | null;
   hatsUnlocked: string[];
+  /* batch-1 revamp */
+  title?: string;
+  bestByMode?: Record<string, { score: number; at: number }>;
+  fastestCorrect?: { ms: number; at: number; answer: string; category: string } | null;
+  fastestWeek?: { ms: number; at: number; answer: string; category: string } | null;
+  lastRoom?: { code: string; mode: string; at: number } | null;
 }
 
 export const defaultProfile = (): Profile => ({
@@ -54,6 +60,7 @@ export const defaultProfile = (): Profile => ({
   daily: { streak: 0, lastDate: '', bestScore: 0, playedDates: [] },
   streak: { current: 0, best: 0, lastPlayedDate: '', freezeAvailable: true, days: [] },
   rivals: {}, album: [], lastMatch: null, hatsUnlocked: [],
+  title: '', bestByMode: {}, fastestCorrect: null, fastestWeek: null, lastRoom: null,
   settings: {
     sound: true, volume: 0.6, humour: true, vibration: true,
     reducedMotion: false, contrast: false, textSize: 'm', language: 'en',
@@ -74,6 +81,11 @@ export function loadProfile(): Profile {
       rivals: parsed.rivals || {},
       album: Array.isArray(parsed.album) ? parsed.album : [],
       hatsUnlocked: Array.isArray(parsed.hatsUnlocked) ? parsed.hatsUnlocked : [],
+      title: typeof parsed.title === 'string' ? parsed.title : '',
+      bestByMode: parsed.bestByMode && typeof parsed.bestByMode === 'object' ? parsed.bestByMode : {},
+      fastestCorrect: parsed.fastestCorrect || null,
+      fastestWeek: parsed.fastestWeek || null,
+      lastRoom: parsed.lastRoom || null,
     };
   } catch { return defaultProfile(); }
 }
@@ -234,4 +246,64 @@ export function topRival(p: Profile): RivalRecord | null {
 export function isHolidaySeason(d: Date = new Date()): boolean {
   const mo = d.getMonth(), day = d.getDate();
   return (mo === 11 && day >= 20) || (mo === 0 && day <= 2);
+}
+
+/* ---------------- batch 1: bests, titles, tiers, IST daily ---------------- */
+
+/** India Standard Time calendar date (YYYY-MM-DD) for any instant. */
+export function istDateKey(d: Date = new Date()): string {
+  return new Date(d.getTime() + 330 * 60000).toISOString().slice(0, 10);
+}
+
+export interface TierDef { id: string; label: string; icon: string; min: number }
+export function tierForScore(score: number): TierDef {
+  if (score >= 900) return { id: 'diamond', label: 'Diamond', icon: '💎', min: 900 };
+  if (score >= 650) return { id: 'gold', label: 'Gold', icon: '🥇', min: 650 };
+  if (score >= 400) return { id: 'silver', label: 'Silver', icon: '🥈', min: 400 };
+  if (score >= 150) return { id: 'bronze', label: 'Bronze', icon: '🥉', min: 150 };
+  if (score > 0) return { id: 'rookie', label: 'Rookie', icon: '🌱', min: 1 };
+  return { id: 'none', label: 'Unplayed', icon: '○', min: 0 };
+}
+
+/** Highest single-match score across every mode. */
+export function overallBest(p: Profile): { mode: string; score: number; at: number } | null {
+  const entries = Object.entries(p.bestByMode || {});
+  if (!entries.length) return null;
+  const [mode, b] = entries.sort((a, b2) => b2[1].score - a[1].score)[0];
+  return { mode, score: b.score, at: b.at };
+}
+
+export interface TitleDef { id: string; label: string }
+export const TITLES: TitleDef[] = [
+  { id: 'first-steps', label: 'First Steps 🌱' },
+  { id: 'hot-streak', label: 'Hot Streak 🔥' },
+  { id: 'daily-demon', label: "Daily Demon 📅" },
+  { id: 'rival-slayer', label: 'Rival Slayer ⚔️' },
+  { id: 'gold-bests', label: 'Gold Bests 🥇' },
+  { id: 'odd-legend', label: 'Odd Legend 🏷️' },
+  { id: 'speedster', label: 'Speedster ⚡' },
+  { id: 'daily-champion', label: 'Daily Champion 👑' },
+  { id: 'level-10', label: 'Level 10 Legend ⭐' },
+];
+export function earnedTitles(p: Profile): TitleDef[] {
+  const has = new Set<string>();
+  if (p.games >= 1) has.add('first-steps');
+  if ((p.streak?.current || 0) >= 3) has.add('hot-streak');
+  if ((p.daily?.playedDates?.length || 0) >= 7) has.add('daily-demon');
+  if (Object.values(p.rivals || {}).some((r) => r.iBeatThem >= 3)) has.add('rival-slayer');
+  if (Object.values(p.bestByMode || {}).some((b) => b.score >= 650)) has.add('gold-bests');
+  if ((p.album?.length || 0) >= 10) has.add('odd-legend');
+  if (p.fastestCorrect && p.fastestCorrect.ms < 3000) has.add('speedster');
+  if ((p.daily?.bestScore || 0) >= 400) has.add('daily-champion');
+  if (levelFromXp(p.xp || 0) >= 10) has.add('level-10');
+  return TITLES.filter((t) => has.has(t.id));
+}
+
+/** Deterministic album rarity from the answer text itself. */
+export function albumRarity(text: string, category = ''): 'Epic' | 'Rare' | 'Common' {
+  const key = `${category}:${text.toLowerCase()}`;
+  let h = 0;
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+  const r = h % 100;
+  return r < 10 ? 'Epic' : r < 40 ? 'Rare' : 'Common';
 }

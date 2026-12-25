@@ -36,6 +36,13 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, i
 const cleanName = (v: any) => String(v ?? '').replace(/[<>&"']/g, '').trim().slice(0, 24) || 'Player';
 const cleanText = (v: any, max = 140) => String(v ?? '').replace(/[<>&"']/g, '').trim().slice(0, max);
 const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
+const IST_OFFSET = 330 * 60000;
+function istDateKey(ms = now()): string { return new Date(ms + IST_OFFSET).toISOString().slice(0, 10); }
+function istResetInMs(ms = now()): number {
+  const ist = new Date(ms + IST_OFFSET);
+  const nextIstMidnight = Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate() + 1);
+  return Math.max(0, nextIstMidnight - IST_OFFSET - ms);
+}
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function genCode(): string {
@@ -112,7 +119,7 @@ type Phase = 'mode-intro' | 'question' | 'reveal' | 'leaderboard';
 
 interface Player {
   id: string; token: string; socketId: string | null; name: string;
-  characterId: number; color: string; accessory: string;
+  characterId: number; color: string; accessory: string; title: string;
   ready: boolean; connected: boolean; isBot: boolean; isSpectator: boolean;
   joinedAt: number; score: number; lives: number; eliminated: boolean;
   powerups: Record<string, number>; stats: any; dailyPractice: boolean;
@@ -212,6 +219,7 @@ function makePlayer(data: any, isBot = false): Player {
     characterId: clamp(Math.round(data.characterId ?? 0), 0, 15),
     color: typeof data.color === 'string' && /^#[0-9a-f]{6}$/i.test(data.color) ? data.color : '#F33B24',
     accessory: cleanText(data.accessory, 30),
+    title: cleanText(data.title, 30),
     ready: false, connected: !isBot, isBot, isSpectator: !!data.asSpectator,
     joinedAt: now(), score: 0, lives: 3, eliminated: false,
     powerups: {}, stats: { rounds: 0, correct: 0, uniques: 0, fastestMs: null, answers: 0 },
@@ -222,7 +230,7 @@ function makePlayer(data: any, isBot = false): Player {
 // ---------------------------------------------------------------- views
 function publicPlayer(p: Player) {
   return {
-    id: p.id, name: p.name, characterId: p.characterId, color: p.color, accessory: p.accessory,
+    id: p.id, name: p.name, characterId: p.characterId, color: p.color, accessory: p.accessory, title: p.title,
     ready: p.ready, connected: p.connected, isBot: p.isBot, isSpectator: p.isSpectator,
     lives: p.lives, eliminated: p.eliminated, score: p.score,
     powerups: { ...p.powerups }, joinedAt: p.joinedAt, stats: { ...p.stats },
@@ -418,7 +426,7 @@ function buildOneQuestion(room: Room, mode: ModeId, rng: () => number, used: Set
 function buildQuestionList(room: Room): Question[] {
   const s = room.settings;
   if (s.daily) {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = istDateKey();
     return dailyQuestions(today, 7);
   }
   const rng = s.challengeSeed
@@ -1833,6 +1841,7 @@ io.on('connection', (socket) => {
     if (data.characterId != null) player.characterId = clamp(Math.round(data.characterId), 0, 15);
     if (data.color && /^#[0-9a-f]{6}$/i.test(data.color)) player.color = data.color;
     if (data.accessory != null) player.accessory = cleanText(data.accessory, 30);
+    if (data.title != null) player.title = cleanText(data.title, 30);
     broadcast(room);
     ack?.({ ok: true });
   });
@@ -2116,10 +2125,8 @@ app.get('/api/stats', (_req, res) => {
 });
 
 app.get('/api/daily', (_req, res) => {
-  const today = new Date();
-  const next = new Date(today); next.setUTCDate(next.getUTCDate() + 1); next.setUTCHours(0, 0, 0, 0);
   res.json({
-    ok: true, date: today.toISOString().slice(0, 10), resetsInMs: next.getTime() - today.getTime(),
+    ok: true, date: istDateKey(), resetsInMs: istResetInMs(), timezone: 'Asia/Kolkata', resetsAtLabel: '12:00 AM IST',
     questionsCount: 7,
     note: 'Create a room with { daily: true } — the server builds the same 7 questions for everyone today.',
   });
