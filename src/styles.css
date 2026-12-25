@@ -681,3 +681,129 @@ img, svg, canvas { max-width: 100%; }
 :focus-visible { outline: 3px solid var(--cobalt); outline-offset: 2px; }
 .challenge-link-box { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 0 0 12px; border: 3px dashed var(--ink); border-radius: 12px; padding: 10px; background: #fff; }
 .challenge-link-box .input { flex: 1 1 240px; min-width: 0; }
+
+/* ================= PROFESSIONAL POLISH =================
+   Disciplined spacing, consistent surfaces, precise alignment.
+   Keeps the chunky identity; removes the "stuck-on" feel. */
+
+/* --- foundation --- */
+body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+::selection { background: var(--butter); color: var(--ink); }
+.app-shell {
+  background-color: var(--paper);
+  background-image: radial-gradient(circle, rgba(23,23,23,.065) 1.2px, transparent 1.3px);
+  background-size: 22px 22px;
+}
+.contrast .app-shell { background-color: #fff; background-image: radial-gradient(circle, rgba(23,23,23,.05) 1.2px, transparent 1.3px); }
+* { scrollbar-width: thin; scrollbar-color: rgba(23,23,23,.35) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: rgba(23,23,23,.3); border-radius: 99px; border: 2px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-track { background: transparent; }
+.timer-num, .sr-points, .sb-v, .mp-score, .sign-code { font-variant-numeric: tabular-nums; }
+
+/* --- surfaces: one radius/shadow/padding language --- */
+.paper-card { border-radius: 18px; }
+.paper-card.odd-card, .paper-card.streak-card, .paper-card.album-card,
+.paper-card.headline-card, .paper-card.wanted-card, .paper-card.classifieds,
+.paper-card.vote-card { padding: 20px; }
+.panel { border-radius: 18px; padding: 20px; }
+.panel h3 { margin-bottom: 12px; letter-spacing: .005em; }
+.chip { letter-spacing: .01em; }
+
+/* --- in-room topbar: sticky glass --- */
+.topbar {
+  background: rgba(247,247,245,.88);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 3px 0 rgba(23,23,23,.9);
+  padding: 10px 18px;
+}
+.contrast .topbar { background: rgba(255,255,255,.9); }
+
+/* --- hero: grounded characters, tighter wordmark --- */
+.revamp-home .wordmark { letter-spacing: -.015em; text-shadow: 5px 5px 0 var(--butter), 10px 10px 0 rgba(23,23,23,.12); }
+.home-hero { margin: 10px 0 22px; }
+.home-tagline { margin-top: 10px; }
+.hero-stage { margin-top: 18px; padding-bottom: 10px; }
+.hero-stage::after {
+  content: ''; position: absolute; left: 50%; transform: translateX(-50%); bottom: -2px;
+  width: min(540px, 82%); height: 14px; border-radius: 50%;
+  background: rgba(23,23,23,.14); filter: blur(3px);
+}
+.hero-stage .home-char { background: none; border: 0; padding: 0; }
+.home-hero .hand-note { margin-top: 14px; display: inline-block; }
+
+/* --- home grid rhythm --- */
+.home-grid { gap: 18px; }
+.hg-center > * + * { margin-top: 14px; }
+.quick-icons { margin: 14px 0 12px; }
+.quick-icon { justify-content: center; }
+.special-modes { margin: 2px 0 14px; }
+.odd-card { margin-top: 0; }
+.odd-prompt { text-wrap: balance; }
+.card-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.streak-stamps { margin: 12px 0 8px; }
+.headline-card .btn { margin-top: 8px; }
+.wanted-body { margin: 4px 0 12px; }
+.home-secondary { margin-top: 30px; gap: 4px 6px; }
+
+/* --- lobby: signboard + bench alignment --- */
+.lobby-wrap { padding: 20px 18px 70px; }
+.signboard { border-radius: 18px; padding: 16px 20px; box-shadow: var(--shadow); }
+.sign-code { letter-spacing: .18em; }
+.bench-scene { padding: 26px 16px 16px; border-radius: 18px; }
+.seats { gap: 10px 12px; }
+.side-panel { gap: 18px; }
+
+/* --- game: centred stage column, sticky scrollable rail --- */
+.game-wrap { padding: 18px 18px 80px; }
+.game-grid .stage-card { max-width: 860px; margin-inline: auto; }
+.prompt-text { text-wrap: balance; letter-spacing: -.01em; }
+.opt-btn { border-radius: 16px; padding: 16px 18px; line-height: 1.3; }
+.opt-btn:hover { box-shadow: var(--shadow); transform: translate(-1px,-1px); }
+.answer-row { align-items: stretch; }
+.answer-row .btn { min-height: 54px; }
+.timer-fill.low { animation: timerPulse 1s ease-in-out infinite; }
+@keyframes timerPulse { 0%,100% { opacity: 1; } 50% { opacity: .45; } }
+.app-shell.rm .timer-fill.low { animation: none; }
+@media (min-width: 900px) {
+  .players-rail {
+    position: sticky; top: 84px;
+    max-height: calc(100dvh - 104px); overflow-y: auto; padding-right: 2px;
+  }
+}
+.mini-player { border-radius: 13px; padding: 7px 11px; }
+
+/* --- reveal rows --- */
+.score-row { padding: 11px 15px; }
+.sr-answer { line-height: 1.35; }
+
+/* --- newspaper: layered depth, calmer rules --- */
+.newspaper {
+  border-radius: 10px;
+  box-shadow: 10px 10px 0 var(--ink), 26px 26px 0 rgba(23,23,23,.08);
+  padding: clamp(20px, 4.5vw, 44px);
+}
+.news-masthead { border-bottom: 4px double var(--ink); }
+.news-masthead .nm-sub { letter-spacing: .06em; }
+.news-cols { gap: 26px; }
+.news-table th, .news-table td { padding: 8px 6px; }
+.news-table tbody tr:hover { background: rgba(255,218,69,.25); }
+.stat-strip { gap: 12px; }
+.stat-box { flex: 1 1 140px; padding: 12px 16px; }
+
+/* --- modals: softer backdrop, roomier card --- */
+.modal-backdrop { background: rgba(23,23,23,.48); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
+.modal-card { padding: 26px 26px calc(28px + env(safe-area-inset-bottom)); border-radius: 24px 24px 0 0; }
+@media (min-width: 760px) { .modal-card { border-radius: 24px; } }
+.modal-title { letter-spacing: -.01em; }
+
+/* --- small-screen breathing room --- */
+@media (max-width: 640px) {
+  .home-wrap { padding: 14px 14px 48px; }
+  .paper-card.odd-card, .paper-card.streak-card, .paper-card.album-card,
+  .paper-card.headline-card, .paper-card.wanted-card, .paper-card.classifieds,
+  .paper-card.vote-card { padding: 16px; }
+  .stage-card { padding: 18px 16px; }
+  .quick-icon { min-height: 84px; }
+  .game-wrap { padding: 12px 12px 64px; }
+}
