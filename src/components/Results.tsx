@@ -186,6 +186,12 @@ export default function Results({ view, humour, onRematch, onBackLobby, onLeave,
   const standings = results.standings;
   const contenders = standings.filter((s: any) => !s.isSpectator);
   const winner = contenders[0];
+  const lastContenderId = contenders.length > 1 ? contenders[contenders.length - 1]?.id : null;
+  const funnyAnswers = (results.history || [])
+    .flatMap((r: any) => (r.entries || [])
+      .filter((e: any) => !e.correct && e.answer && e.answer !== '(no answer)' && String(e.answer).trim().length >= 8)
+      .map((e: any) => ({ name: e.name, answer: String(e.answer).trim().slice(0, 60) })))
+    .slice(0, 3);
   const isHost = view.hostId === view.youId;
   const chartColors = ['#F33B24', '#244BFF', '#52B86A', '#FF91B8', '#B8860B', '#171717'];
   const chartSeries = contenders.slice(0, 6).map((pl: any, ci: number) => {
@@ -331,7 +337,7 @@ export default function Results({ view, humour, onRematch, onBackLobby, onLeave,
               if (!pl) return null;
               return (
                 <div key={pl.id} className={`podium-slot place-${idx + 1} podium-rise`} style={{ animationDelay: `${(2 - idx) * 0.25}s` }}>
-                  <Character id={pl.characterId} color={pl.color} size={idx === 0 ? 104 : 82} mood={idx === 0 ? 'celebrating' : 'happy'} accessory={idx === 0 ? 'crown' : undefined} />
+                  <span className={idx === 0 ? 'char-dance' : undefined}><Character id={pl.characterId} color={pl.color} size={idx === 0 ? 104 : 82} mood={idx === 0 ? 'celebrating' : idx === 1 ? 'happy' : 'proud'} accessory={idx === 0 ? 'crown' : undefined} /></span>
                   <div className="podium-name">{['🥇', '🥈', '🥉'][idx]} {pl.name}</div>
                   <div className="mono podium-score">{pl.score} pts</div>
                   <div className="podium-step" />
@@ -345,7 +351,7 @@ export default function Results({ view, humour, onRematch, onBackLobby, onLeave,
           <div>
             {winner && (
               <div className="news-winner">
-                <Character id={winner.characterId} color={winner.color} size={128} mood="celebrating" accessory={winner.stats?.uniques > 0 ? 'medal' : undefined} />
+                <span className="char-dance"><Character id={winner.characterId} color={winner.color} size={128} mood="celebrating" accessory={winner.stats?.uniques > 0 ? 'medal' : undefined} /></span>
                 <div className="display" style={{ fontWeight: 800, fontSize: '1.5rem', textTransform: 'uppercase' }}>{winner.name} wins!</div>
                 <div className="mono" style={{ fontWeight: 600 }}>{winner.score} points{results.kind === 'survival' ? ` · ${winner.lives} lives left` : ''}</div>
                 {humour && <div className="hand-note">“{winnerQuote}”</div>}
@@ -365,7 +371,7 @@ export default function Results({ view, humour, onRematch, onBackLobby, onLeave,
                 {standings.map((s: any, i: number) => (
                   <tr key={s.id} className="rank-row-anim" style={{ animationDelay: `${i * 0.08}s`, ...(results.winners?.includes(s.id) && !s.isSpectator ? { fontWeight: 800 } : {}) }}>
                     <td>{s.isSpectator ? '👁' : i + 1}</td>
-                    <td><Character id={s.characterId} color={s.color} size={26} mood={i === 0 && !s.isSpectator ? 'celebrating' : 'idle'} accessory={s.accessory} /> {s.name}{s.isBot ? ' (practice bot)' : ''}{s.team != null ? ` · Team ${s.team === 0 ? 'A' : 'B'}` : ''}{s.eliminated ? ' · eliminated' : ''}</td>
+                    <td><Character id={s.characterId} color={s.color} size={26} mood={s.isSpectator ? 'waiting' : i === 0 ? 'celebrating' : s.id === lastContenderId ? 'sad' : 'happy'} accessory={s.accessory} /> {s.name}{s.isBot ? ' (practice bot)' : ''}{s.team != null ? ` · Team ${s.team === 0 ? 'A' : 'B'}` : ''}{s.eliminated ? ' · eliminated' : ''}</td>
                     <td className="mono">{s.score}</td>
                     <td>{s.stats?.correct ?? 0}</td>
                     <td>{s.stats?.uniques ?? 0}</td>
@@ -388,7 +394,7 @@ export default function Results({ view, humour, onRematch, onBackLobby, onLeave,
             <div className="player-cards">
               {contenders.map((s: any, i: number) => (
                 <div key={s.id} className={`player-card-anim ${i === 0 ? 'gold' : ''}`}>
-                  <Character id={s.characterId} color={s.color} size={64} mood={i === 0 ? 'celebrating' : 'happy'} accessory={s.accessory} />
+                  <span className={i === 0 ? 'char-dance' : undefined}><Character id={s.characterId} color={s.color} size={64} mood={i === 0 ? 'celebrating' : s.id === lastContenderId ? 'sad' : 'happy'} accessory={s.accessory} /></span>
                   <div className="pc-name">{['🥇', '🥈', '🥉'][i] || `${i + 1}.`} {s.name}{s.isBot ? ' 🤖' : ''}</div>
                   <div className="mono">{s.score} pts</div>
                   <div className="field-hint">
@@ -400,6 +406,15 @@ export default function Results({ view, humour, onRematch, onBackLobby, onLeave,
                 </div>
               ))}
             </div>
+            {funnyAnswers.length > 0 && (
+              <>
+                <h3 className="display" style={{ marginTop: 18 }}>😂 Hall of funny answers</h3>
+                <p className="field-hint" style={{ margin: '2px 0 6px' }}>Wrong, but iconic. The newspaper archives them with love.</p>
+                {funnyAnswers.map((f, i) => (
+                  <p key={i} style={{ margin: '6px 0', fontSize: '.92rem' }}><strong>{f.name}</strong> wrote <em>“{f.answer}”</em> — confidently incorrect.</p>
+                ))}
+              </>
+            )}
             <p className="hand-note" style={{ marginTop: 16 }}>awards generated from actual match data — no events were invented in the making of this newspaper.</p>
           </div>
         </div>

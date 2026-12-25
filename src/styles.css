@@ -1432,3 +1432,8 @@ body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; 
 .preset-btn, .tab-btn { transition: transform 90ms ease, box-shadow 90ms ease; }
 .preset-btn:active, .tab-btn:active { transform: translate(2px, 2px); box-shadow: none; }
 .mode-card:active, .spotlight-card:active, .game-lib-card:active { transform: translate(2px, 2px); box-shadow: var(--shadow-xs); }
+
+/* ---------- living characters: victory dance ---------- */
+.char-dance { display: inline-block; animation: victoryDance .66s ease-in-out infinite; }
+@keyframes victoryDance { 0%,100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-9px) rotate(3deg); } }
+.app-shell.rm .char-dance { animation: none; }

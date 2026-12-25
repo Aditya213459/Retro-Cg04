@@ -21,12 +21,22 @@ const ACCESSORIES = [
 ];
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const SPEECH: Record<number, string[]> = {
-  0: ['I counted the letters. Twice.', 'What if we lose? …Kidding. (Sort of.)'],
-  3: ['I was born ready.', 'That question? Easy. Next.'],
-  6: ['Page 1 of my brain says: hello.', 'I read about this yesterday.'],
-  10: ['I see you hovering.', 'All eyes on the room code.'],
-  13: ['Who? What? Where?', 'Excellent question. Next?'],
-  2: ['*determined pencil noises*', 'I carried the T. The T is heavy.'],
+  0: ['I counted the letters. Twice.', 'What if we lose? …Kidding. (Sort of.)', 'Four sides. Zero doubts.'],
+  1: ['I have opinions about spoons.', 'Round is a lifestyle.'],
+  2: ['*determined pencil noises*', 'I carried the T. The T is heavy.', 'Write it down, frame it.'],
+  3: ['I was born ready.', 'That question? Easy. Next.', 'Third time lucky? I am the third time.'],
+  4: ['I have five tips and no chill.', 'Point at the answer and win.'],
+  5: ['Ask me anything. I dare you.', 'Curiosity is my cardio.'],
+  6: ['Page 1 of my brain says: hello.', 'I read about this yesterday.', 'Footnote: you are doing great.'],
+  7: ['I measured the room. Vibes: excellent.', 'Precision is a party trick.'],
+  8: ['I am basically a trophy with legs.', 'Shine bright, answer faster.'],
+  9: ['I have seen things. Most were answers.', 'My memory is a beautiful attic.'],
+  10: ['I see you hovering.', 'All eyes on the room code.', 'Blink and you miss the point. Literally.'],
+  11: ['I run on pure drama.', 'THE PLOT TWISTS, DARLING.'],
+  12: ['I think in questions.', 'Answer me this: ready?'],
+  13: ['Who? What? Where?', 'Excellent question. Next?', 'I have one more question. Obviously.'],
+  14: ['Small notes, giant brain.', 'I remember everything you forget.'],
+  15: ['Class is in session, tiny geniuses.', 'Homework: have fun.'],
 };
 const ODD_PROMPTS = [
   'Name a fruit.', 'Name a snack you could eat right now.', 'Name a city you dream of visiting.',
@@ -495,9 +505,13 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
   const intentTitle = intent === 'friends' ? 'Create your room' : intent === 'join' ? `Join room ${fullCode}` : intent === 'daily' ? "Today's daily challenge" : intent === 'solo' ? 'Solo practice' : intent === 'santa' ? "Santa's Sack 🎄" : (intent === 'game' || intent === 'game-room') ? `${MODE_EMOJI[gameMode] || '🎮'} ${modeMeta(gameMode as any).name}` : intent === 'spotlight' ? `Tonight's Spotlight — ${modeMeta(spotMode as any).name}` : intent === 'fake' ? 'Fake Friend 👺' : 'Quick match';
   const intentCta = intent === 'friends' ? 'Create room' : intent === 'join' ? 'Join room' : intent === 'daily' ? 'Play today’s daily' : intent === 'solo' ? 'Start practicing' : intent === 'santa' ? 'Ho ho ho — create!' : intent === 'game' ? '▶ Play solo vs bots →' : intent === 'game-room' ? 'Create room — share the code →' : intent === 'spotlight' ? `Play ${modeMeta(spotMode as any).name} →` : intent === 'fake' ? 'Create (needs 3+ players!)' : 'Find a match';
 
+  const lastSpeechRef = useRef<Record<number, number>>({});
   const pokeChar = (id: number) => {
     const lines = SPEECH[id] || ['Hello!'];
-    setSpeech({ id, text: lines[Math.floor(Math.random() * lines.length)] });
+    let idx = Math.floor(Math.random() * lines.length);
+    if (lines.length > 1 && lastSpeechRef.current[id] === idx) idx = (idx + 1) % lines.length;
+    lastSpeechRef.current[id] = idx;
+    setSpeech({ id, text: lines[idx] });
     setBurst(Date.now());
     sfx('join'); buzz(12);
   };

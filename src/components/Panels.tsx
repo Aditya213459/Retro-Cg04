@@ -146,7 +146,7 @@ export default function Panels({ kind, profile, onSaveProfile, onClose, notify, 
   if (kind === 'stats') return <StatsPanel profile={profile} onClose={onClose} />;
   if (kind === 'characters') return <CharactersPanel profile={profile} onSaveProfile={onSaveProfile} onClose={onClose} />;
   if (kind === 'packs') return <PacksPanel notify={notify} onClose={onClose} onPlayPack={onPlayPack} profile={profile} />;
-  if (kind === 'social') return <SocialPanel profile={profile} onClose={onClose} notify={notify} />;
+  if (kind === 'social') return <SocialPanel profile={profile} onSaveProfile={onSaveProfile} onClose={onClose} notify={notify} />;
   if (kind === 'practice') return <PracticePanel profile={profile} onSaveProfile={onSaveProfile} onClose={onClose} notify={notify} />;
   return <AdminPanel onClose={onClose} notify={notify} />;
 }
@@ -615,7 +615,7 @@ function PacksPanel({ notify, onClose, onPlayPack, profile }: { notify: (t: stri
 }
 
 
-function SocialPanel({ profile, onClose, notify }: { profile: Profile; onClose: () => void; notify: (t: string, k?: string) => void }) {
+function SocialPanel({ profile, onSaveProfile, onClose, notify }: { profile: Profile; onSaveProfile: (p: Profile) => void; onClose: () => void; notify: (t: string, k?: string) => void }) {
   const [token, setToken] = useState(() => loadAccountToken());
   const [me, setMe] = useState<any>(null);
   const [name, setName] = useState(profile.name.trim() || 'Player');
@@ -628,6 +628,11 @@ function SocialPanel({ profile, onClose, notify }: { profile: Profile; onClose: 
   const [squadCode, setSquadCode] = useState('');
   const [mySquads, setMySquads] = useState<any[]>([]);
   const [blocked, setBlocked] = useState<string[]>(profile.blockedNames || []);
+  const [inviteFor, setInviteFor] = useState<string | null>(null);
+  const [inviteRoom, setInviteRoom] = useState('');
+  const [blockDraft, setBlockDraft] = useState('');
+  const [reportDraft, setReportDraft] = useState('');
+  const [meLoadFailed, setMeLoadFailed] = useState(false);
 
   const api = async (path: string, body?: any) => {
     const res = await fetch(path, {
@@ -643,8 +648,11 @@ function SocialPanel({ profile, onClose, notify }: { profile: Profile; onClose: 
     if (!tok) { setMe(null); return; }
     try {
       const j = await api('/api/account/me', { token: tok });
-      if (j.ok) { setMe(j.account); setMySquads(j.account.squads || []); }
-    } catch { /* offline */ }
+      if (j.ok) { setMe(j.account); setMySquads(j.account.squads || []); setMeLoadFailed(false); }
+      else { // stale token (server data reset) — clear it so the sign-in form is honest
+        saveAccountToken(''); saveAccountId(''); setToken(''); setMe(null); setMeLoadFailed(false);
+      }
+    } catch { setMeLoadFailed(true); /* offline: keep the token, show recovery UI */ }
   };
 
   useEffect(() => { void refresh(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
@@ -690,10 +698,10 @@ function SocialPanel({ profile, onClose, notify }: { profile: Profile; onClose: 
 
   const invite = async (friendId: string) => {
     if (!token) return;
-    const roomCode = (prompt('Room code to invite them to (from a lobby you are in):', '') || '').trim().toUpperCase();
-    if (!roomCode) return;
+    const roomCode = inviteRoom.trim().toUpperCase();
+    if (!roomCode) { notify('Type the 6-letter room code from your lobby first.', 'bad'); return; }
     const j = await api('/api/account/invite', { token, friendId, roomCode });
-    if (j.ok) notify(`Invite sent! ${j.to} sees it in their app within ~15s.`, 'good');
+    if (j.ok) { notify(`Invite sent! ${j.to} sees it in their app within ~15s.`, 'good'); setInviteFor(null); setInviteRoom(''); }
     else notify(j.error || 'Could not send invite.', 'bad');
   };
 
@@ -706,25 +714,38 @@ function SocialPanel({ profile, onClose, notify }: { profile: Profile; onClose: 
     else notify(j.error || 'Squad action failed.', 'bad');
   };
 
-  const blockName = () => {
-    const n = (prompt('Block a player name (their reactions & invites get filtered on this device):', '') || '').trim();
-    if (!n) return;
-    const next = [...new Set([...blocked, n])];
+  const persistBlocked = (next: string[]) => {
     setBlocked(next);
-    notify(`Blocked “${n}” on this device.`, 'info');
+    onSaveProfile({ ...profile, blockedNames: next });
   };
+  const blockName = () => {
+    const n = blockDraft.trim();
+    if (!n) { notify('Type the player name to block first.', 'bad'); return; }
+    persistBlocked([...new Set([...blocked, n])]);
+    setBlockDraft('');
+    notify(`Blocked "${n}" — their reactions and invites are filtered on this device.`, 'info');
+  };
+  const unblockName = (n: string) => { persistBlocked(blocked.filter((x) => x !== n)); notify(`Unblocked "${n}".`, 'info'); };
   const report = async () => {
-    const reason = (prompt('Report a player or question — what happed?', 'Harassment') || '').trim();
-    if (!reason) return;
+    const reason = reportDraft.trim();
+    if (!reason) { notify('Describe what happened first (who/what), then file.', 'bad'); return; }
     try {
       const j = await api('/api/reports', { type: 'player', prompt: reason.slice(0, 120), reason: reason.slice(0, 200) });
-      notify(j.ok ? 'Report filed for the moderators (they see it in Admin). Thank you.' : 'Report could not be filed.', j.ok ? 'good' : 'bad');
+      if (j.ok) { notify('Report filed for the moderators (they see it in Admin). Thank you.', 'good'); setReportDraft(''); }
+      else notify('Report could not be filed.', 'bad');
     } catch { notify('Could not reach the server.', 'bad'); }
   };
 
   return (
     <Modal title="Friends, squads & account" sub="Accounts are optional — guest play works forever offline. An account syncs progress on this server and unlocks friends, presence and invitations. PINs never travel in plain text to the browser after first entry; keep yours secret." onClose={onClose}>
-      {!me ? (
+      {!me && token && meLoadFailed && (
+        <div className="mini-card" role="status" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span style={{ fontWeight: 700, flex: 1, minWidth: 200 }}>📡 You're signed in on this device, but the server didn't answer just now. Your account is safe — this is just a connection hiccup.</span>
+          <button type="button" className="btn btn-sm btn-cobalt" onClick={() => void refresh()}>Retry connection</button>
+          <button type="button" className="btn btn-sm" onClick={() => { saveAccountToken(''); saveAccountId(''); setToken(''); setMeLoadFailed(false); notify('Signed out on this device. Guest play continues.', 'info'); }}>Sign out here</button>
+        </div>
+      )}
+      {!me && !(token && meLoadFailed) ? (
         <div>
           <div className="settings-grid">
             <div className="field"><label htmlFor="acc-name">Display name</label><input id="acc-name" className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={24} /></div>
@@ -742,7 +763,7 @@ function SocialPanel({ profile, onClose, notify }: { profile: Profile; onClose: 
             <Character id={profile.characterId} color={profile.color} accessory={profile.accessory} size={52} mood="happy" />
             <div style={{ flex: 1, minWidth: 180 }}>
               <strong>{me.name}</strong> <span className="chip">{me.online ? '🟢 online' : '⚪ offline'}</span>
-              <div className="field-hint">Friend code <strong className="mono">{me.code}</strong> · Lv {me.level} · {me.xp} XP · {skillRank({ ...profile, xp: me.xp, games: me.games, wins: me.wins, correctAnswers: me.correctAnswers, uniqueAnswers: me.uniqueAnswers } as any).icon} {skillRank({ ...profile, xp: me.xp, games: me.games, wins: me.wins, correctAnswers: me.correctAnswers, uniqueAnswers: me.uniqueAnswers } as any).label}</div>
+              <div className="field-hint">Friend code <strong className="mono">{me.code}</strong> · Lv {me.level} · {me.xp} XP · {skillRank({ ...profile, xp: me.xp, games: me.games, wins: me.wins, correctAnswers: me.correctAnswers ?? profile.correctAnswers, uniqueAnswers: me.uniqueAnswers ?? profile.uniqueAnswers } as any).icon} {skillRank({ ...profile, xp: me.xp, games: me.games, wins: me.wins, correctAnswers: me.correctAnswers ?? profile.correctAnswers, uniqueAnswers: me.uniqueAnswers ?? profile.uniqueAnswers } as any).label}</div>
               <div className="field-hint">Share your friend code — anyone with it can add you (no requests needed, block them here anytime).</div>
             </div>
             <button type="button" className="btn btn-sm" onClick={async () => { try { await navigator.clipboard.writeText(me.code); notify('Friend code copied!', 'good'); } catch { notify(`Your code: ${me.code}`, 'info'); } }}>Copy code</button>
@@ -759,8 +780,16 @@ function SocialPanel({ profile, onClose, notify }: { profile: Profile; onClose: 
           {(me.friends || []).length === 0 ? <p className="field-hint">No friends yet — trade codes and add each other above.</p> : (me.friends || []).map((f: any) => (
             <div key={f.id} className="mini-card" style={{ marginBottom: 8, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
               <span>{f.online ? '🟢' : '⚪'} <strong>{f.name}</strong> <span className="field-hint">Lv {f.level} · {f.xp} XP</span></span>
-              <span style={{ marginLeft: 'auto', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                <button type="button" className="btn btn-sm btn-vermilion" disabled={!f.online} title={f.online ? 'Invite to a room you are hosting' : 'Offline friends get the invite when they return'} onClick={() => void invite(f.id)}>Invite</button>
+              <span style={{ marginLeft: 'auto', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                {inviteFor === f.id ? (
+                  <>
+                    <input className="input" style={{ width: 130, textTransform: 'uppercase', minHeight: 38 }} value={inviteRoom} onChange={(e) => setInviteRoom(e.target.value.toUpperCase().slice(0, 6))} placeholder="Room code" maxLength={6} aria-label={`Room code to invite ${f.name}`} autoFocus />
+                    <button type="button" className="btn btn-sm btn-vermilion" onClick={() => void invite(f.id)}>Send invite</button>
+                    <button type="button" className="btn btn-sm" onClick={() => { setInviteFor(null); setInviteRoom(''); }}>Cancel</button>
+                  </>
+                ) : (
+                  <button type="button" className="btn btn-sm btn-vermilion" disabled={!f.online} title={f.online ? 'Invite to a room you are hosting' : 'Offline friends get the invite when they return'} onClick={() => { setInviteFor(f.id); setInviteRoom(''); }}>Invite</button>
+                )}
               </span>
             </div>
           ))}
@@ -801,11 +830,21 @@ function SocialPanel({ profile, onClose, notify }: { profile: Profile; onClose: 
 
       <h3 className="display" style={{ marginTop: 16 }}>Safety</h3>
       <p className="field-hint">Communication is stickers, preset reactions and expressions only — plus profanity masking on names and answers. Blocked names are filtered locally; reports go to the admin queue.</p>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        <button type="button" className="btn btn-sm" onClick={blockName}>Block a name…</button>
-        <button type="button" className="btn btn-sm" onClick={() => void report()}>Report player/question…</button>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <input className="input" style={{ maxWidth: 190 }} value={blockDraft} onChange={(e) => setBlockDraft(e.target.value)} placeholder="Player name to block" maxLength={30} aria-label="Player name to block" />
+        <button type="button" className="btn btn-sm" onClick={blockName}>Block name</button>
+        <input className="input" style={{ maxWidth: 280 }} value={reportDraft} onChange={(e) => setReportDraft(e.target.value)} placeholder="What happened? (report)" maxLength={200} aria-label="Report details" />
+        <button type="button" className="btn btn-sm" onClick={() => void report()}>File report</button>
       </div>
-      {blocked.length > 0 && <p className="field-hint" style={{ marginTop: 6 }}>Blocked here: {blocked.join(', ')}</p>}
+      {blocked.length > 0 && (
+        <p className="field-hint" style={{ marginTop: 6 }}>Blocked on this device:{' '}
+          {blocked.map((n) => (
+            <span key={n} className="chip" style={{ margin: '2px 3px' }}>{n}
+              <button type="button" className="btn btn-sm btn-text" style={{ minHeight: 0, padding: '0 4px' }} aria-label={`Unblock ${n}`} onClick={() => unblockName(n)}>×</button>
+            </span>
+          ))}
+        </p>
+      )}
     </Modal>
   );
 }

@@ -45,6 +45,7 @@ export default function App() {
   const [reactions, setReactions] = useState<FloatReaction[]>([]);
   const [booted, setBooted] = useState(false);
   const [bootGone, setBootGone] = useState(false);
+  const [bootMsg, setBootMsg] = useState('Connecting to the party server…');
   const [freshAchs, setFreshAchs] = useState<string[]>([]);
   const [milestone, setMilestone] = useState<{ streak: number; hats: string[] } | null>(null);
   const [pbInfo, setPbInfo] = useState<{ oldScore: number; newScore: number; mode: string } | null>(null);
@@ -120,11 +121,12 @@ export default function App() {
       setView(null);
     });
     const bootTimer = setTimeout(() => setBooted(true), 900);
-    socket.on('disconnect', () => { setOffline(true); wasOfflineRef.current = true; });
+    socket.on('disconnect', () => { setOffline(true); wasOfflineRef.current = true; setBootMsg('Connection lost — reconnecting to the party server…'); });
     socket.on('connect', () => {
       setOffline(false);
+      setBootMsg('Connected! Shuffling the odd questions…');
+      setBooted(true);
       if (wasOfflineRef.current) { wasOfflineRef.current = false; notify('Back online — your room seat is saved.', 'good'); }
-      setTimeout(() => setBooted(true), 250);
       try {
         const raw = sessionStorage.getItem(SESSION_KEY);
         if (raw) {
@@ -447,7 +449,7 @@ export default function App() {
 
   useEffect(() => {
     if (!booted || bootGone) return;
-    const t = setTimeout(() => setBootGone(true), 550);
+    const t = setTimeout(() => setBootGone(true), 300);
     return () => clearTimeout(t);
   }, [booted, bootGone]);
 
@@ -591,7 +593,7 @@ export default function App() {
           <div className="load-word" aria-hidden="true">{'OFFBEAT'.split('').map((l, i) => <span key={i} style={{ animationDelay: `${i * 0.12}s` }}>{l}</span>)}</div>
           <Character id={3} color="#F33B24" size={84} mood="celebrating" />
           <div className="load-bar" aria-hidden="true"><span /></div>
-          <p>Shuffling the odd questions…</p>
+          <p aria-live="polite">{bootMsg}</p>
         </div>
       )}
 

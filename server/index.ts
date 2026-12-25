@@ -2595,7 +2595,14 @@ function publicAccount(a: Account) {
     xp: a.summary?.xp || 0, games: a.summary?.games || 0, wins: a.summary?.wins || 0,
     weekXp: Math.max(0, (a.summary?.xp || 0) - (a.weekBaseXp || 0)),
     characterId: a.summary?.characterId ?? 0, color: a.summary?.color || '#F33B24',
+    level: Math.floor(Math.sqrt((a.summary?.xp || 0) / 60)) + 1,
   };
+}
+// Rich self-view for the signed-in owner: friends as profiles + full squad objects.
+function accountView(a: Account) {
+  const friends = (a.friends || []).map((fid) => accounts.find((x) => x.id === fid)).filter(Boolean).map((x: any) => publicAccount(x));
+  const mySquads = squads.filter((sq) => (a.squads || []).includes(sq.id)).map((sq) => ({ ...sq, members: [...sq.members] }));
+  return { ...publicAccount(a), friends, squads: mySquads };
 }
 app.post('/api/account/signup', (req, res) => {
   try {
@@ -2613,7 +2620,7 @@ app.post('/api/account/signup', (req, res) => {
     };
     accounts.push(acc);
     persistAccounts();
-    res.json({ ok: true, token, account: publicAccount(acc) });
+    res.json({ ok: true, token, account: accountView(acc) });
   } catch { res.json({ ok: false, error: 'Could not create that account.' }); }
 });
 app.post('/api/account/login', (req, res) => {
@@ -2625,15 +2632,17 @@ app.post('/api/account/login', (req, res) => {
     const token = uid(24);
     acc.tokenHash = sha(token); acc.lastSeen = now(); acc.updatedAt = now();
     persistAccounts();
-    res.json({ ok: true, token, account: publicAccount(acc) });
+    res.json({ ok: true, token, account: accountView(acc) });
   } catch { res.json({ ok: false, error: 'Login failed.' }); }
 });
-app.get('/api/account/me', (req, res) => {
+const accountMeHandler = (req: any, res: any) => {
   const acc = accountFromToken(req);
   if (!acc) return res.json({ ok: false, error: 'Not signed in.' });
-  const friends = acc.friends.map((fid) => accounts.find((a) => a.id === fid)).filter(Boolean).map((a: any) => publicAccount(a));
-  res.json({ ok: true, account: publicAccount(acc), friends });
-});
+  const view = accountView(acc);
+  res.json({ ok: true, account: view, friends: view.friends });
+};
+app.get('/api/account/me', accountMeHandler);
+app.post('/api/account/me', accountMeHandler);
 app.post('/api/account/heartbeat', (req: any, res: any) => {
   const acc = accountFromToken(req);
   if (!acc) return res.json({ ok: false });
@@ -2658,7 +2667,7 @@ app.post('/api/account/profile', (req: any, res: any) => {
   };
   acc.name = acc.summary.name; acc.updatedAt = now(); acc.lastSeen = now();
   persistAccounts();
-  res.json({ ok: true, account: publicAccount(acc) });
+  res.json({ ok: true, account: accountView(acc) });
 });
 app.post('/api/account/friend/add', (req: any, res: any) => {
   const acc = accountFromToken(req);
