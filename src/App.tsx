@@ -481,6 +481,13 @@ export default function App() {
     return () => { alive = false; clearInterval(id); };
   }, [view?.code]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // rem-based components scale from <html>, so mirror the text-size
+  // setting there (shell classes alone only affect em/inherited text)
+  useEffect(() => {
+    const px = profile.settings.textSize === 'l' ? '18.5px' : profile.settings.textSize === 'xl' ? '21px' : '16px';
+    document.documentElement.style.fontSize = px;
+  }, [profile.settings.textSize]);
+
   const rootClass = [
     `ts-${profile.settings.textSize}`,
     profile.settings.contrast ? 'contrast' : '',
