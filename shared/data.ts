@@ -39,6 +39,35 @@ export const COUNTRIES: [string, string][] = [
   ['United States', 'Washington'], ['Uruguay', 'Montevideo'],
   ['Uzbekistan', 'Tashkent'], ['Venezuela', 'Caracas'], ['Vietnam', 'Hanoi'],
   ['Yemen', 'Sanaa'], ['Zambia', 'Lusaka'], ['Zimbabwe', 'Harare'],
+  ['Albania', 'Tirana'], ['Andorra', 'Andorra la Vella'], ['Antigua and Barbuda', "St. John's"],
+  ['Armenia', 'Yerevan'], ['Azerbaijan', 'Baku'], ['Bahamas', 'Nassau'], ['Bahrain', 'Manama'],
+  ['Barbados', 'Bridgetown'], ['Belarus', 'Minsk'], ['Belize', 'Belmopan'], ['Benin', 'Porto-Novo'],
+  ['Bhutan', 'Thimphu'], ['Bosnia and Herzegovina', 'Sarajevo'], ['Botswana', 'Gaborone'],
+  ['Brunei', 'Bandar Seri Begawan'], ['Burkina Faso', 'Ouagadougou'], ['Burundi', 'Gitega'],
+  ['Cabo Verde', 'Praia'], ['Cambodia', 'Phnom Penh'], ['Cameroon', 'Yaounde'],
+  ['Central African Republic', 'Bangui'], ['Chad', "N'Djamena"], ['Comoros', 'Moroni'],
+  ['Congo', 'Brazzaville'], ['DR Congo', 'Kinshasa'], ['Costa Rica', 'San Jose'],
+  ['Czechia', 'Prague'], ['Djibouti', 'Djibouti City'], ['Dominica', 'Roseau'],
+  ['Dominican Republic', 'Santo Domingo'], ['El Salvador', 'San Salvador'],
+  ['Equatorial Guinea', 'Malabo'], ['Eritrea', 'Asmara'], ['Eswatini', 'Mbabane'],
+  ['Gabon', 'Libreville'], ['Gambia', 'Banjul'], ['Georgia', 'Tbilisi'], ['Grenada', "St. George's"],
+  ['Guatemala', 'Guatemala City'], ['Guinea', 'Conakry'], ['Guinea-Bissau', 'Bissau'],
+  ['Guyana', 'Georgetown'], ['Haiti', 'Port-au-Prince'], ['Honduras', 'Tegucigalpa'],
+  ['Kiribati', 'Tarawa'], ['Kosovo', 'Pristina'], ['Kuwait', 'Kuwait City'], ['Kyrgyzstan', 'Bishkek'],
+  ['Laos', 'Vientiane'], ['Lesotho', 'Maseru'], ['Liberia', 'Monrovia'], ['Libya', 'Tripoli'],
+  ['Liechtenstein', 'Vaduz'], ['Madagascar', 'Antananarivo'], ['Malawi', 'Lilongwe'],
+  ['Mali', 'Bamako'], ['Malta', 'Valletta'], ['Marshall Islands', 'Majuro'], ['Mauritania', 'Nouakchott'],
+  ['Mauritius', 'Port Louis'], ['Micronesia', 'Palikir'], ['Moldova', 'Chisinau'], ['Monaco', 'Monaco'],
+  ['Montenegro', 'Podgorica'], ['Mozambique', 'Maputo'], ['Namibia', 'Windhoek'], ['Nauru', 'Yaren'],
+  ['Nicaragua', 'Managua'], ['Niger', 'Niamey'], ['North Korea', 'Pyongyang'],
+  ['North Macedonia', 'Skopje'], ['Palau', 'Ngerulmud'], ['Papua New Guinea', 'Port Moresby'],
+  ['Rwanda', 'Kigali'], ['Saint Kitts and Nevis', 'Basseterre'], ['Saint Lucia', 'Castries'],
+  ['Saint Vincent and the Grenadines', 'Kingstown'], ['Samoa', 'Apia'], ['San Marino', 'San Marino'],
+  ['Sao Tome and Principe', 'Sao Tome'], ['Seychelles', 'Victoria'], ['Sierra Leone', 'Freetown'],
+  ['Solomon Islands', 'Honiara'], ['Somalia', 'Mogadishu'], ['South Sudan', 'Juba'], ['Sudan', 'Khartoum'],
+  ['Suriname', 'Paramaribo'], ['Tajikistan', 'Dushanbe'], ['Timor-Leste', 'Dili'], ['Togo', 'Lome'],
+  ['Tonga', "Nukuʻalofa"], ['Trinidad and Tobago', 'Port of Spain'], ['Turkmenistan', 'Ashgabat'],
+  ['Tuvalu', 'Funafuti'], ['Vanuatu', 'Port Vila'], ['Vatican City', 'Vatican City'],
 ];
 
 export const ANIMALS = [
@@ -51,6 +80,15 @@ export const ANIMALS = [
   'Ant', 'Spider', 'Scorpion', 'Lizard', 'Gecko', 'Tortoise', 'Crab', 'Lobster',
   'Shrimp', 'Snail', 'Earthworm', 'Plaice', 'Salmon', 'Tuna', 'Carp', 'Pigeon',
   'Crow', 'Sparrow', 'Duck', 'Goose', 'Swan', 'Heron', 'Crane', 'Ostrich', 'Kiwi',
+  'Red Panda', 'Snow Leopard', 'Jaguar', 'Puma', 'Lynx', 'Caracal', 'Ocelot', 'Hyena', 'Jackal',
+  'Coyote', 'Badger', 'Otter', 'Beaver', 'Raccoon', 'Skunk', 'Porcupine', 'Hedgehog', 'Mole',
+  'Walrus', 'Seal', 'Manatee', 'Platypus', 'Echidna', 'Armadillo', 'Sloth', 'Anteater', 'Wombat',
+  'Quokka', 'Fennec Fox', 'Arctic Fox', 'Bald Eagle', 'Golden Eagle', 'Peregrine Falcon', 'Kestrel',
+  'Raven', 'Magpie', 'Kingfisher', 'Woodpecker', 'Toucan', 'Macaw', 'Cockatoo', 'Emu', 'Cassowary',
+  'Llama', 'Alpaca', 'Yak', 'Bison', 'Moose', 'Elk', 'Reindeer', 'Gazelle', 'Antelope', 'Springbok',
+  'Impala', 'Wildebeest', 'Okapi', 'Tapir', 'Capybara', 'Chinchilla', 'Guinea Pig', 'Hamster',
+  'Mongoose', 'Meerkat', 'Ferret', 'Stoat', 'Weasel', 'Marten', 'Sable', 'Loris', 'Tarsier',
+  'Marmoset', 'Tamarin', 'Baboon', 'Mandrill', 'Gibbon', 'Orangutan', 'Bonobo', 'Lemur',
 ];
 
 export const FOODS = [
@@ -62,6 +100,14 @@ export const FOODS = [
   'Chocolate', 'Ice Cream', 'Cake', 'Cookie', 'Brownie', 'Pudding', 'Custard',
   'Mango', 'Banana', 'Apple', 'Orange', 'Grapes', 'Papaya', 'Guava', 'Litchi',
   'Sandwich', 'Momos', 'Chowmein', 'Thali', 'Khichdi', 'Poha', 'Upma', 'Vada Pav',
+  'Bhelpuri', 'Pav Bhaji', 'Misal Pav', 'Dhokla', 'Khandvi', 'Thepla', 'Fafda', 'Litti',
+  'Anarsa', 'Thekua', 'Sattu', 'Chivda', 'Murukku', 'Adirasam', 'Pongal', 'Bisi Bele Bath',
+  'Masala Dosa', 'Medu Vada', 'Uttapam', 'Appam', 'Puttu', 'Avial', 'Sambar', 'Rasam',
+  'Butter Chicken', 'Chicken 65', 'Egg Curry', 'Fish Curry', 'Prawn Curry', 'Mutton Rogan Josh',
+  'Seekh Kebab', 'Chicken Tikka', 'Tandoori', 'Nihari', 'Haleem', 'Korma', 'Vindaloo',
+  'Pho', 'Pad Thai', 'Tom Yum', 'Green Curry', 'Bibimbap', 'Kimchi', 'Gyoza', 'Tempura',
+  'Falafel', 'Hummus', 'Shawarma', 'Moussaka', 'Paella', 'Risotto', 'Gnocchi', 'Pierogi',
+  'Stroganoff', 'Goulash', 'Borscht', 'Ceviche', 'Empanada', 'Arepa', 'Feijoada', 'Poutine',
 ];
 
 export const CITIES = [
@@ -73,6 +119,28 @@ export const CITIES = [
   'Jodhpur', 'Madurai', 'Raipur', 'Kota', 'London', 'Paris', 'Tokyo', 'New York',
   'Sydney', 'Toronto', 'Berlin', 'Rome', 'Madrid', 'Beijing', 'Dubai', 'Singapore',
   'Bangkok', 'Seoul', 'Cairo', 'Nairobi', 'Chicago', 'Boston', 'Denver', 'Austin',
+  'Vancouver', 'Montreal', 'Los Angeles', 'San Francisco', 'Seattle', 'Miami', 'Houston',
+  'Dallas', 'Phoenix', 'Philadelphia', 'San Antonio', 'San Diego', 'San Jose', 'Jacksonville',
+  'Columbus', 'Charlotte', 'Indianapolis', 'Nashville', 'Portland', 'Memphis', 'Milwaukee',
+  'Albuquerque', 'Tucson', 'Fresno', 'Sacramento', 'Atlanta', 'Kansas City', 'Omaha', 'Tulsa', 'Arlington',
+  'Amsterdam', 'Brussels', 'Vienna', 'Stockholm', 'Oslo', 'Copenhagen', 'Dublin', 'Lisbon', 'Prague',
+  'Warsaw', 'Budapest', 'Athens', 'Istanbul', 'Moscow', 'Zurich', 'Geneva', 'Hamburg', 'Munich',
+  'Frankfurt', 'Cologne', 'Stuttgart', 'Dresden', 'Leipzig', 'Hanover', 'Nuremberg', 'Bremen',
+  'Doha', 'Riyadh', 'Tehran', 'Baghdad', 'Karachi', 'Lahore', 'Rawalpindi', 'Faisalabad', 'Multan',
+  'Colombo', 'Kathmandu', 'Thimphu', 'Dhaka', 'Yangon', 'Mandalay', 'Ho Chi Minh City', 'Chiang Mai',
+  'Johor Bahru', 'Surabaya', 'Medan', 'Palembang', 'Cebu', 'Davao', 'Hong Kong', 'Shanghai',
+  'Guangzhou', 'Shenzhen', 'Chengdu', 'Wuhan', 'Xi-an', 'Hangzhou', 'Nanjing', 'Tianjin', 'Chongqing',
+  'Busan', 'Incheon', 'Daegu', 'Osaka', 'Kyoto', 'Nagoya', 'Fukuoka', 'Sapporo', 'Sendai', 'Hiroshima',
+  'Auckland', 'Christchurch', 'Hamilton', 'Brisbane', 'Perth', 'Adelaide', 'Canberra', 'Darwin', 'Hobart',
+  'Cape Town', 'Johannesburg', 'Durban', 'Pretoria', 'Lagos', 'Abuja', 'Abidjan', 'Marrakech',
+  'Casablanca', 'Alexandria', 'Giza', 'Luxor', 'Mombasa', 'Dar es Salaam', 'Zanzibar', 'Kigali',
+  'Antananarivo', 'Maputo', 'Harare', 'Lusaka', 'Windhoek', 'Gaborone', 'Luanda', 'Kinshasa',
+  'Brazzaville', 'Dakar', 'Freetown', 'Conakry', 'Bamako', 'Ouagadougou', 'Niamey', 'Khartoum', 'Juba', 'Mogadishu',
+  'Kochi', 'Thiruvananthapuram', 'Mysuru', 'Mangaluru', 'Hubli', 'Belagavi', 'Tiruchirappalli', 'Salem',
+  'Tirunelveli', 'Vellore', 'Puducherry', 'Port Blair', 'Gangtok', 'Shillong', 'Aizawl', 'Imphal',
+  'Dimapur', 'Kohima', 'Itanagar', 'Agartala', 'Dibrugarh', 'Guwahati', 'Siliguri', 'Darjeeling',
+  'Dehradun', 'Haridwar', 'Rishikesh', 'Shimla', 'Manali', 'Chandigarh', 'Jalandhar', 'Bathinda',
+  'Jammu', 'Leh', 'Udhampur', 'Bhilai', 'Durg', 'Bilaspur', 'Korba', 'Rajnandgaon', 'Jagdalpur', 'Ambikapur',
 ];
 
 /** dedupe helper used by bank builders */
@@ -84,6 +152,12 @@ export const SPORTS = [
   'Basketball', 'Baseball', 'Rugby', 'Golf', 'Archery', 'Fencing', 'Judo',
   'Karate', 'Taekwondo', 'Weightlifting', 'Shooting', 'Surfing', 'Skating',
   'Skiing', 'Climbing', 'Table Tennis', 'Squash', 'Rowing', 'Canoeing', 'Sailing',
+  'Kabaddi', 'Kho Kho', 'Polo', 'Sumo Wrestling', 'Muay Thai', 'Kickboxing', 'Triathlon',
+  'Powerlifting', 'Bodybuilding', 'Marathon Running', 'Cross Country Running', 'Orienteering',
+  'Parkour', 'Breakdancing', 'Artistic Swimming', 'Diving', 'Water Polo', 'Handball', 'Futsal',
+  'Ice Hockey', 'Curling', 'Bobsleigh', 'Skeleton Racing', 'Biathlon', 'Pentathlon', 'Decathlon',
+  'Heptathlon', 'Shot Put', 'Discus Throw', 'Javelin Throw', 'Hammer Throw', 'Pole Vault',
+  'High Jump', 'Long Jump', 'Triple Jump', 'Hurdling', 'Steeplechase', 'Race Walking', 'Sprint',
 ];
 
 export const FRUITS = [
@@ -91,6 +165,10 @@ export const FRUITS = [
   'Papaya', 'Guava', 'Kiwi', 'Pear', 'Peach', 'Plum', 'Cherry', 'Strawberry',
   'Blueberry', 'Raspberry', 'Blackberry', 'Litchi', 'Pomegranate', 'Fig',
   'Dates', 'Coconut', 'Lemon', 'Lime', 'Apricot', 'Melon', 'Avocado',
+  'Blackcurrant', 'Gooseberry', 'Cranberry', 'Huckleberry', 'Boysenberry', 'Cantaloupe',
+  'Honeydew', 'Passion Fruit', 'Dragon Fruit', 'Star Fruit', 'Jackfruit', 'Durian', 'Rambutan',
+  'Mangosteen', 'Persimmon', 'Quince', 'Loquat', 'Tamarind', 'Custard Apple', 'Jamun', 'Ber',
+  'Amla', 'Chikoo', 'Sitaphal', 'Wood Apple', 'Tender Coconut', 'Mulberry', 'Clementine',
 ];
 
 /** [symbol, element name, atomic number] */
@@ -103,6 +181,48 @@ export const ELEMENTS: [string, string, number][] = [
   ['Fe', 'Iron', 26], ['Cu', 'Copper', 29], ['Zn', 'Zinc', 30], ['Ag', 'Silver', 47],
   ['Au', 'Gold', 79], ['Hg', 'Mercury', 80], ['Pb', 'Lead', 82], ['U', 'Uranium', 92],
   ['Sn', 'Tin', 50], ['I', 'Iodine', 53], ['W', 'Tungsten', 74], ['Pt', 'Platinum', 78],
+  ['Sc', 'Scandium', 21], ['Ti', 'Titanium', 22], ['V', 'Vanadium', 23], ['Cr', 'Chromium', 24],
+  ['Mn', 'Manganese', 25], ['Co', 'Cobalt', 27], ['Ni', 'Nickel', 28], ['Ga', 'Gallium', 31],
+  ['Ge', 'Germanium', 32], ['As', 'Arsenic', 33], ['Se', 'Selenium', 34], ['Br', 'Bromine', 35],
+  ['Kr', 'Krypton', 36], ['Rb', 'Rubidium', 37], ['Sr', 'Strontium', 38], ['Y', 'Yttrium', 39],
+  ['Zr', 'Zirconium', 40], ['Nb', 'Niobium', 41], ['Mo', 'Molybdenum', 42], ['Tc', 'Technetium', 43],
+  ['Ru', 'Ruthenium', 44], ['Rh', 'Rhodium', 45], ['Pd', 'Palladium', 46], ['Cd', 'Cadmium', 48],
+  ['In', 'Indium', 49], ['Sb', 'Antimony', 51], ['Te', 'Tellurium', 52], ['Xe', 'Xenon', 54],
+  ['Cs', 'Caesium', 55], ['Ba', 'Barium', 56], ['La', 'Lanthanum', 57], ['Ce', 'Cerium', 58],
+  ['Pr', 'Praseodymium', 59], ['Nd', 'Neodymium', 60], ['Pm', 'Promethium', 61], ['Sm', 'Samarium', 62],
+  ['Eu', 'Europium', 63], ['Gd', 'Gadolinium', 64], ['Tb', 'Terbium', 65], ['Dy', 'Dysprosium', 66],
+  ['Ho', 'Holmium', 67], ['Er', 'Erbium', 68], ['Tm', 'Thulium', 69], ['Yb', 'Ytterbium', 70],
+  ['Lu', 'Lutetium', 71], ['Hf', 'Hafnium', 72], ['Ta', 'Tantalum', 73], ['Re', 'Rhenium', 75],
+  ['Os', 'Osmium', 76], ['Ir', 'Iridium', 77], ['Tl', 'Thallium', 81], ['Bi', 'Bismuth', 83],
+  ['Po', 'Polonium', 84], ['At', 'Astatine', 85], ['Rn', 'Radon', 86], ['Fr', 'Francium', 87],
+  ['Ra', 'Radium', 88], ['Ac', 'Actinium', 89], ['Th', 'Thorium', 90], ['Pa', 'Protactinium', 91],
+  ['Np', 'Neptunium', 93], ['Pu', 'Plutonium', 94], ['Am', 'Americium', 95], ['Cm', 'Curium', 96],
+  ['Bk', 'Berkelium', 97], ['Cf', 'Californium', 98], ['Es', 'Einsteinium', 99], ['Fm', 'Fermium', 100],
+  ['Md', 'Mendelevium', 101], ['No', 'Nobelium', 102], ['Lr', 'Lawrencium', 103], ['Rf', 'Rutherfordium', 104],
+  ['Db', 'Dubnium', 105], ['Sg', 'Seaborgium', 106], ['Bh', 'Bohrium', 107], ['Hs', 'Hassium', 108],
+  ['Mt', 'Meitnerium', 109], ['Ds', 'Darmstadtium', 110], ['Rg', 'Roentgenium', 111], ['Cn', 'Copernicium', 112],
+  ['Nh', 'Nihonium', 113], ['Fl', 'Flerovium', 114], ['Mc', 'Moscovium', 115], ['Lv', 'Livermorium', 116],
+  ['Ts', 'Tennessine', 117], ['Og', 'Oganesson', 118],
+];
+
+/** [Indian state, capital] — 28 states */
+export const INDIA_STATES: [string, string][] = [
+  ['Andhra Pradesh', 'Amaravati'], ['Arunachal Pradesh', 'Itanagar'], ['Assam', 'Dispur'],
+  ['Bihar', 'Patna'], ['Chhattisgarh', 'Raipur'], ['Goa', 'Panaji'], ['Gujarat', 'Gandhinagar'],
+  ['Haryana', 'Chandigarh'], ['Himachal Pradesh', 'Shimla'], ['Jharkhand', 'Ranchi'],
+  ['Karnataka', 'Bengaluru'], ['Kerala', 'Thiruvananthapuram'], ['Madhya Pradesh', 'Bhopal'],
+  ['Maharashtra', 'Mumbai'], ['Manipur', 'Imphal'], ['Meghalaya', 'Shillong'], ['Mizoram', 'Aizawl'],
+  ['Nagaland', 'Kohima'], ['Odisha', 'Bhubaneswar'], ['Punjab', 'Chandigarh'], ['Rajasthan', 'Jaipur'],
+  ['Sikkim', 'Gangtok'], ['Tamil Nadu', 'Chennai'], ['Telangana', 'Hyderabad'], ['Tripura', 'Agartala'],
+  ['Uttar Pradesh', 'Lucknow'], ['Uttarakhand', 'Dehradun'], ['West Bengal', 'Kolkata'],
+];
+
+/** [Union Territory, capital] — 8 UTs */
+export const INDIA_UTS: [string, string][] = [
+  ['Andaman and Nicobar Islands', 'Port Blair'], ['Chandigarh', 'Chandigarh'],
+  ['Dadra and Nagar Haveli and Daman and Diu', 'Daman'], ['Delhi', 'New Delhi'],
+  ['Jammu and Kashmir', 'Srinagar'], ['Ladakh', 'Leh'], ['Lakshadweep', 'Kavaratti'],
+  ['Puducherry', 'Puducherry'],
 ];
 
 export interface Fact { q: string; a: string; cat: string; diff: 1 | 2 | 3; s: string; why: string }
@@ -193,7 +313,106 @@ export const FACTS: Fact[] = [
   { q: 'In which year did humans first land on the Moon?', a: '1969', cat: 'Space', diff: 1, s: 'Humans first landed on the Moon in 1969.', why: 'Apollo 11 landed on 20 July 1969.' },
   { q: 'What is the plural of "child"?', a: 'Children', cat: 'Language', diff: 1, s: 'The plural of child is children.', why: 'Child \u2192 children is an irregular plural.' },
   { q: 'Which shape has no corners?', a: 'Circle', cat: 'Mathematics', diff: 1, s: 'A circle has no corners.', why: 'A circle is a continuous curved line.' },
+  // --- Chhattisgarh & Raipur (verify local facts before competitive use) ---
+  { q: 'Chhattisgarh was formed in which year?', a: '2000', cat: 'Chhattisgarh', diff: 2, s: 'Chhattisgarh was formed in 2000.', why: 'The state came into being on 1 November 2000, carved out of Madhya Pradesh.' },
+  { q: 'Which is the largest river flowing through Chhattisgarh?', a: 'Mahanadi', cat: 'Chhattisgarh', diff: 2, s: 'The Mahanadi is the largest river flowing through Chhattisgarh.', why: 'It originates in Chhattisgarh and flows into the Bay of Bengal.' },
+  { q: 'Chitrakoot Falls is on which river?', a: 'Indravati', cat: 'Chhattisgarh', diff: 3, s: 'Chitrakoot Falls is on the Indravati river.', why: 'On the Indravati in Bastar, it is nicknamed the Niagara of India.' },
+  { q: 'Raipur stands on the bank of which river?', a: 'Khan River', cat: 'Chhattisgarh', diff: 3, s: 'Raipur stands on the bank of the Khan River.', why: 'The Khan flows through the capital city.' },
+  { q: 'Sirpur, an ancient town in Chhattisgarh, lies on which river?', a: 'Mahanadi', cat: 'Chhattisgarh', diff: 3, s: 'Sirpur lies on the Mahanadi river.', why: 'Sirpur was an important early medieval capital on the Mahanadi.' },
+  { q: 'Bastar is especially famous for which metal craft?', a: 'Dokra craft', cat: 'Chhattisgarh', diff: 3, s: 'Bastar is famous for Dokra metal craft.', why: 'Bell-metal Dokra items are cast by lost-wax methods in Bastar.' },
+  { q: 'Which national park in Chhattisgarh is known for wild water buffalo?', a: 'Indravati National Park', cat: 'Chhattisgarh', diff: 3, s: 'Indravati National Park is known for wild water buffalo.', why: 'Its riverine forests shelter one of the last wild water buffalo populations.' },
+  { q: 'Kanger Valley National Park lies in which district region?', a: 'Bastar', cat: 'Chhattisgarh', diff: 3, s: 'Kanger Valley National Park lies in the Bastar region.', why: 'Near Jagdalpur, it houses limestone caves like Kotumsar.' },
+  { q: 'Raipur airport is named after which figure?', a: 'Swami Vivekananda', cat: 'Chhattisgarh', diff: 2, s: 'Raipur airport is named after Swami Vivekananda.', why: 'The airport is Swami Vivekananda Airport, Mana.' },
+  { q: 'Chhattisgarh is a major Indian producer of which ore?', a: 'Iron ore', cat: 'Chhattisgarh', diff: 2, s: 'Chhattisgarh is a major producer of iron ore.', why: 'The Bailadila range in Dantewada is rich in high-grade iron ore.' },
+  { q: 'Pandwani, the folk singing tradition of Chhattisgarh, narrates which epic?', a: 'Mahabharata', cat: 'Chhattisgarh', diff: 2, s: 'Pandwani narrates stories from the Mahabharata.', why: 'Performed especially by the Pardhi community, with Bhima as a favourite hero.' },
+  { q: 'Which festival of lights marks the return of Rama and is widely celebrated in Raipur?', a: 'Diwali', cat: 'Chhattisgarh', diff: 1, s: 'Diwali is widely celebrated in Raipur.', why: 'It marks Rama\u2019s return to Ayodhya.' },
+  // --- Bollywood ---
+  { q: 'What was India\u2019s first talkie film (1931)?', a: 'Alam Ara', cat: 'Bollywood', diff: 2, s: 'Alam Ara was India\u2019s first talkie film, released in 1931.', why: 'Directed by Ardeshir Irani, it ended the silent era in Indian cinema.' },
+  { q: 'Who directed the classic film Mughal-e-Azam?', a: 'K. Asif', cat: 'Bollywood', diff: 2, s: 'K. Asif directed Mughal-e-Azam.', why: 'Released in 1960, it remains one of Hindi cinema\u2019s most famous epics.' },
+  { q: 'Who played the lead role in Mother India (1957)?', a: 'Nargis', cat: 'Bollywood', diff: 2, s: 'Nargis played the lead role in Mother India.', why: 'She played Radha, the resilient mother at the story\u2019s heart.' },
+  { q: 'Dadasaheb Phalke is called the father of which industry?', a: 'Indian cinema', cat: 'Bollywood', diff: 1, s: 'Dadasaheb Phalke is called the father of Indian cinema.', why: 'He directed Raja Harishchandra (1913), India\u2019s first full-length feature.' },
+  { q: 'Who directed the 1975 blockbuster Sholay?', a: 'Ramesh Sippy', cat: 'Bollywood', diff: 2, s: 'Ramesh Sippy directed Sholay.', why: 'Released in 1975, Sholay defined the Hindi action blockbuster.' },
+  { q: 'In which city is the Hindi film industry known as Bollywood based?', a: 'Mumbai', cat: 'Bollywood', diff: 1, s: 'Bollywood is based in Mumbai.', why: 'The industry takes its name from Bombay, Mumbai\u2019s former name.' },
+  { q: 'Which film won the first National Film Award for Best Feature Film?', a: 'Shyamchi Aai', cat: 'Bollywood', diff: 3, s: 'Shyamchi Aai won the first National Film Award for Best Feature Film.', why: 'The 1953 Marathi film won at the first ceremony in 1954.' },
+  { q: 'Who directed the comedy-drama 3 Idiots (2009)?', a: 'Rajkumar Hirani', cat: 'Bollywood', diff: 2, s: 'Rajkumar Hirani directed 3 Idiots.', why: 'It became one of the highest-grossing Hindi films of its time.' },
+  { q: 'The Filmfare Awards began in which year?', a: '1954', cat: 'Bollywood', diff: 3, s: 'The Filmfare Awards began in 1954.', why: 'The first ceremony was held in 1954, covering films of 1953.' },
+  { q: 'Who wrote the Hindi lyrics of the Oscar-winning song \u201CJai Ho\u201D?', a: 'Gulzar', cat: 'Bollywood', diff: 3, s: 'Gulzar wrote the lyrics of Jai Ho.', why: 'A. R. Rahman composed it for Slumdog Millionaire (2008).' },
+  { q: 'Aamir Khan\u2019s sports film about a wrestler family is called?', a: 'Dangal', cat: 'Bollywood', diff: 1, s: 'Aamir Khan\u2019s wrestling film is Dangal.', why: 'It tells the story of wrestler Mahavir Singh Phogat and his daughters.' },
+  { q: 'Who was the first Indian to win the Miss Universe title?', a: 'Sushmita Sen', cat: 'Bollywood', diff: 2, s: 'Sushmita Sen was the first Indian Miss Universe, in 1994.', why: 'She won the crown in Manila in 1994.' },
+  { q: 'Which actor is widely called the King of Bollywood?', a: 'Shah Rukh Khan', cat: 'Bollywood', diff: 1, s: 'Shah Rukh Khan is widely called the King of Bollywood.', why: 'The Badshah of Bollywood nickname followed his 1990s superstardom.' },
+  { q: 'Who directed Raja Harishchandra (1913)?', a: 'Dadasaheb Phalke', cat: 'Bollywood', diff: 3, s: 'Dadasaheb Phalke directed Raja Harishchandra.', why: 'It is regarded as the first Indian-made feature film.' },
+  // --- Cricket ---
+  { q: 'In which year did India win its first Cricket World Cup?', a: '1983', cat: 'Cricket', diff: 1, s: 'India won its first Cricket World Cup in 1983.', why: 'Kapil Dev\u2019s team beat the West Indies at Lord\u2019s.' },
+  { q: 'Who captained India to victory in the 2007 T20 World Cup?', a: 'MS Dhoni', cat: 'Cricket', diff: 2, s: 'MS Dhoni captained India in the 2007 T20 World Cup.', why: 'A young Dhoni-led side beat Pakistan in the final.' },
+  { q: 'In cricket, what does LBW stand for?', a: 'Leg Before Wicket', cat: 'Cricket', diff: 2, s: 'LBW stands for Leg Before Wicket.', why: 'The batter is out if the ball would have hit the wicket but for a body part.' },
+  { q: 'How many overs does each team bat in a T20 match?', a: '20 overs', cat: 'Cricket', diff: 1, s: 'Each team bats 20 overs in a T20 match.', why: 'T20 means twenty overs per side.' },
+  { q: 'Which country is credited with inventing modern cricket?', a: 'England', cat: 'Cricket', diff: 2, s: 'England is credited with inventing modern cricket.', why: 'Organised cricket rules were codified in England in the 18th century.' },
+  { q: 'Who hit six sixes in one over at the 2007 T20 World Cup?', a: 'Yuvraj Singh', cat: 'Cricket', diff: 2, s: 'Yuvraj Singh hit six sixes in one over in 2007.', why: 'Against England, he became the first in T20 internationals to do so.' },
+  { q: 'The Ranji Trophy is played in which format?', a: 'First-class', cat: 'Cricket', diff: 2, s: 'The Ranji Trophy is played in first-class format.', why: 'Domestic teams play multi-day matches for the Ranji Trophy.' },
+  { q: 'The Ashes series is played between which two teams?', a: 'Australia and England', cat: 'Cricket', diff: 2, s: 'The Ashes is played between Australia and England.', why: 'One of sport\u2019s oldest rivalries, dating to 1882.' },
+  { q: 'Wankhede Stadium is located in which city?', a: 'Mumbai', cat: 'Cricket', diff: 1, s: 'Wankhede Stadium is located in Mumbai.', why: 'It hosted the 2011 World Cup final.' },
+  { q: 'Who is known as the Little Master in Indian cricket?', a: 'Sunil Gavaskar', cat: 'Cricket', diff: 2, s: 'Sunil Gavaskar is known as the Little Master.', why: 'The nickname reflected his technique and stature at the crease.' },
+  { q: 'How many balls are there in one over in cricket?', a: 'Six', cat: 'Cricket', diff: 1, s: 'There are six balls in one over.', why: 'An over consists of six legal deliveries.' },
+  { q: 'A batter\u2019s score of 100 in cricket is called a?', a: 'Century', cat: 'Cricket', diff: 1, s: 'A score of 100 by a batter is called a century.', why: 'Two hundreds make a double century.' },
+  { q: 'The DLS method in cricket is used to do what?', a: 'Adjust targets after rain', cat: 'Cricket', diff: 3, s: 'The DLS method adjusts targets after rain interruptions.', why: 'Duckworth-Lewis-Stern recalculates targets when overs are lost.' },
+  { q: 'Which gear protects a wicket-keeper\u2019s hands?', a: 'Gloves', cat: 'Cricket', diff: 2, s: 'Wicket-keepers wear gloves to protect their hands.', why: 'Keepers use large webbed gloves to take catches.' },
+  // --- India general ---
+  { q: 'How many states does India have (as of 2024)?', a: '28', cat: 'Indian GK', diff: 2, s: 'India has 28 states as of 2024.', why: 'The count changed when Jammu and Kashmir was reorganised in 2019.' },
+  { q: 'How many Union Territories does India have (as of 2024)?', a: '8', cat: 'Indian GK', diff: 2, s: 'India has 8 Union Territories as of 2024.', why: 'Dadra and Nagar Haveli and Daman and Diu were merged in 2020.' },
+  { q: 'Which is the longest river of peninsular India?', a: 'Godavari', cat: 'Indian GK', diff: 2, s: 'The Godavari is the longest river of peninsular India.', why: 'At about 1,465 km it is the largest peninsular river, called the Dakshin Ganga.' },
+  { q: 'What is the national bird of India?', a: 'Indian peafowl', cat: 'Indian GK', diff: 1, s: 'The Indian peafowl is the national bird of India.', why: 'The peacock was adopted as national bird in 1963.' },
+  { q: 'What is the national animal of India?', a: 'Bengal tiger', cat: 'Indian GK', diff: 1, s: 'The Bengal tiger is the national animal of India.', why: 'Adopted in 1973, replacing the lion as national animal.' },
+  { q: 'Who was the first Indian-born woman to travel to space?', a: 'Kalpana Chawla', cat: 'Indian GK', diff: 2, s: 'Kalpana Chawla was the first Indian-born woman in space.', why: 'The astronaut flew aboard the Space Shuttle Columbia in 1997.' },
+  { q: 'Who chaired the Drafting Committee of India\u2019s Constitution?', a: 'B. R. Ambedkar', cat: 'Indian GK', diff: 3, s: 'B. R. Ambedkar chaired the Drafting Committee of the Constitution.', why: 'He headed the drafting process that produced the final text of 1950.' },
+  { q: 'The Quit India Movement was launched in which year?', a: '1942', cat: 'Indian GK', diff: 2, s: 'The Quit India Movement was launched in 1942.', why: 'Gandhi\u2019s August 1942 call demanded an immediate end to British rule.' },
+  { q: 'The Jallianwala Bagh massacre took place in which year?', a: '1919', cat: 'Indian GK', diff: 2, s: 'The Jallianwala Bagh massacre took place in 1919.', why: 'On 13 April 1919 troops fired on a crowd in Amritsar.' },
+  { q: 'India\u2019s highest recognised peak is?', a: 'Kangchenjunga', cat: 'Indian GK', diff: 3, s: 'Kangchenjunga is India\u2019s highest recognised peak.', why: 'At 8,586 m on the Sikkim-Nepal border, it is the world\u2019s third highest.' },
+  // --- JEE-style quick science ---
+  { q: 'What is the SI unit of force?', a: 'Newton', cat: 'JEE Science', diff: 1, s: 'The SI unit of force is the newton.', why: 'Named after Isaac Newton; 1 N = kg·m/s².' },
+  { q: 'What is the SI unit of power?', a: 'Watt', cat: 'JEE Science', diff: 1, s: 'The SI unit of power is the watt.', why: 'Watt = joule per second.' },
+  { q: 'What is the SI unit of frequency?', a: 'Hertz', cat: 'JEE Science', diff: 2, s: 'The SI unit of frequency is the hertz.', why: 'One hertz is one cycle per second.' },
+  { q: 'What is the SI unit of electrical resistance?', a: 'Ohm', cat: 'JEE Science', diff: 2, s: 'The SI unit of resistance is the ohm.', why: 'Resistance is measured in ohms, symbol Ω.' },
+  { q: 'F = ma is a statement of which Newton law?', a: 'Second law', cat: 'JEE Science', diff: 2, s: 'F = ma is Newton\u2019s second law.', why: 'Force equals mass times acceleration.' },
+  { q: 'Ohm\u2019s law relates voltage, current and which quantity?', a: 'Resistance', cat: 'JEE Science', diff: 2, s: 'Ohm\u2019s law relates voltage, current and resistance: V = IR.', why: 'Named after Georg Ohm.' },
+  { q: 'A solution with pH less than 7 is?', a: 'Acidic', cat: 'JEE Science', diff: 1, s: 'A solution with pH less than 7 is acidic.', why: 'pH below 7 indicates an acid; above 7 a base.' },
+  { q: 'What is the valency of carbon?', a: '4', cat: 'JEE Science', diff: 2, s: 'The valency of carbon is 4.', why: 'Carbon forms four covalent bonds.' },
+  { q: 'Which acid is present in vinegar?', a: 'Acetic acid', cat: 'JEE Science', diff: 2, s: 'Vinegar contains acetic acid.', why: 'Household vinegar is about 5% acetic acid in water.' },
+  { q: 'Boyle\u2019s law relates pressure and which quantity at constant temperature?', a: 'Volume', cat: 'JEE Science', diff: 3, s: 'Boyle\u2019s law relates pressure and volume at constant temperature.', why: 'At fixed temperature, pressure × volume is constant for a gas.' },
+  { q: 'Kinetic energy is proportional to the square of which quantity?', a: 'Velocity', cat: 'JEE Science', diff: 2, s: 'Kinetic energy is proportional to the square of velocity.', why: 'KE = ½mv², so doubling speed quadruples energy.' },
+  { q: 'Which of these is a vector quantity?', a: 'Velocity', cat: 'JEE Science', diff: 2, s: 'Velocity is a vector quantity.', why: 'Velocity has both magnitude and direction, unlike speed.' },
+  { q: 'What is the approximate value of the Avogadro number?', a: '6.022×10²³', cat: 'JEE Science', diff: 3, s: 'The Avogadro number is approximately 6.022×10²³.', why: 'It counts particles per mole of substance.' },
+  { q: 'Which particle carries a positive charge in an atom?', a: 'Proton', cat: 'JEE Science', diff: 1, s: 'The proton carries a positive charge.', why: 'Protons sit in the nucleus; neutrons are neutral.' },
+  // --- Geography extras ---
+  { q: 'The Sahara desert lies mainly on which continent?', a: 'Africa', cat: 'Geography', diff: 1, s: 'The Sahara lies mainly in Africa.', why: 'It spans much of northern Africa.' },
+  { q: 'Mount Kilimanjaro is located in which country?', a: 'Tanzania', cat: 'Geography', diff: 2, s: 'Mount Kilimanjaro is located in Tanzania.', why: 'Africa\u2019s highest mountain, near the Kenya border.' },
+  { q: 'The river Nile empties into which sea?', a: 'Mediterranean Sea', cat: 'Geography', diff: 2, s: 'The Nile empties into the Mediterranean Sea.', why: 'Its delta fans out along Egypt\u2019s northern coast.' },
+  { q: 'Which country is credited with the most natural lakes?', a: 'Canada', cat: 'Geography', diff: 3, s: 'Canada is credited with the most natural lakes.', why: 'Canada holds an estimated majority of the world\u2019s lakes.' },
+  { q: 'The Great Barrier Reef lies off the coast of which country?', a: 'Australia', cat: 'Geography', diff: 2, s: 'The Great Barrier Reef lies off Australia.', why: 'It stretches along Queensland\u2019s coast in the Coral Sea.' },
+  { q: 'Which strait separates Spain from Morocco?', a: 'Strait of Gibraltar', cat: 'Geography', diff: 3, s: 'The Strait of Gibraltar separates Spain from Morocco.', why: 'It links the Atlantic Ocean with the Mediterranean Sea.' },
 ];
+
+// Generated facts from the verified reference lists above (capitals, elements,
+// Indian states). Real reference data, templated — counted honestly as items.
+FACTS.push(
+  ...COUNTRIES.map(([country, capital]): Fact => ({
+    q: `What is the capital of ${country}?`, a: capital, cat: 'World Capitals', diff: 2,
+    s: `The capital of ${country} is ${capital}.`, why: `${capital} is the capital city of ${country}.`,
+  })),
+  ...INDIA_STATES.map(([state, capital]): Fact => ({
+    q: `What is the capital of ${state}?`, a: capital, cat: 'Indian States', diff: 2,
+    s: `The capital of ${state} is ${capital}.`, why: `${capital} is the capital of ${state}.`,
+  })),
+  ...INDIA_UTS.map(([ut, capital]): Fact => ({
+    q: `What is the capital of ${ut}?`, a: capital, cat: 'Indian States', diff: 3,
+    s: `The capital of ${ut} is ${capital}.`, why: `${capital} is the capital of ${ut}.`,
+  })),
+  ...ELEMENTS.map(([sym, name, num], i): Fact => ({
+    q: i % 2 === 0 ? `What is the chemical symbol for ${name}?` : `Which element has the symbol ${sym}?`,
+    a: i % 2 === 0 ? sym : name, cat: 'Elements', diff: num <= 20 ? 2 : 3,
+    s: i % 2 === 0 ? `The chemical symbol for ${name} is ${sym}.` : `${sym} is the symbol for ${name}.`,
+    why: `${name} (atomic number ${num}) has the symbol ${sym}.`,
+  })),
+);
 
 export interface Estimate { q: string; value: number; unit: string; year?: boolean; why: string; base: string }
 export const ESTIMATES: Estimate[] = [
@@ -407,4 +626,53 @@ export const PIXEL_SHAPES: PixelShape[] = [
   { id: 'castle', answers: ['Castle', 'Fort'], cat: 'Landmark', hint: 'Kings and queens lived here…' },
   { id: 'penguin', answers: ['Penguin'], cat: 'Animal', hint: 'Flightless, tuxedo bird…' },
   { id: 'banana', answers: ['Banana'], cat: 'Food', hint: 'Yellow and curved…' },
+];
+
+
+/** Santa's Sack mode datasets (seasonal, Dec 24 - Jan 1). */
+export const SANTA_MCQS: Fact[] = [
+  { q: 'In which month is Christmas celebrated?', a: 'December', cat: 'Christmas', diff: 1, s: 'Christmas is celebrated in December.', why: 'Christmas Day falls on 25 December in the Gregorian calendar.' },
+  { q: 'Which reindeer is famous for a glowing red nose?', a: 'Rudolph', cat: 'Christmas', diff: 1, s: 'Rudolph is the reindeer with a red nose.', why: 'Rudolph led Santa\u2019s sleigh through the fog in the famous story.' },
+  { q: 'What do children hang up by the fireplace for Christmas gifts?', a: 'Stockings', cat: 'Christmas', diff: 1, s: 'Children hang stockings for Christmas gifts.', why: 'Stockings are hung up hoping Santa fills them with treats.' },
+  { q: 'On which night does Santa traditionally deliver gifts?', a: 'Christmas Eve', cat: 'Christmas', diff: 1, s: 'Santa traditionally delivers gifts on Christmas Eve.', why: 'Gifts appear overnight ready for Christmas morning.' },
+  { q: 'Which striped cane sweet is a classic Christmas candy?', a: 'Candy cane', cat: 'Christmas', diff: 2, s: 'The candy cane is a classic Christmas sweet.', why: 'Its red stripes and hook shape are festive icons.' },
+  { q: 'What pulls Santa\u2019s sleigh through the sky?', a: 'Reindeer', cat: 'Christmas', diff: 1, s: 'Reindeer pull Santa\u2019s sleigh.', why: 'Eight classic reindeer plus Rudolph in the famous poem.' },
+  { q: 'What round ornaments are hung on a Christmas tree?', a: 'Baubles', cat: 'Christmas', diff: 2, s: 'Baubles are hung on a Christmas tree.', why: 'Shiny baubles decorate the branches with lights.' },
+  { q: 'Which country celebrates Sinterklaas gift-giving around 5-6 December?', a: 'Netherlands', cat: 'Christmas', diff: 3, s: 'Sinterklaas is celebrated in the Netherlands.', why: 'Dutch children receive gifts from Sinterklaas in early December.' },
+  { q: 'What is traditionally placed at the very top of a Christmas tree?', a: 'A star or angel', cat: 'Christmas', diff: 2, s: 'A star or angel traditionally tops a Christmas tree.', why: 'The star recalls the Star of Bethlehem in the Christmas story.' },
+  { q: 'Which spiced hot drink is associated with Christmas markets?', a: 'Mulled wine', cat: 'Christmas', diff: 2, s: 'Mulled wine is associated with Christmas markets.', why: 'Warmed spiced wine is a staple of European Christmas markets.' },
+  { q: 'In the story, Santa checks a list twice to see who has been?', a: 'Naughty or nice', cat: 'Christmas', diff: 2, s: 'Santa checks his list for who is naughty or nice.', why: 'From the song Santa Claus Is Coming to Town.' },
+  { q: 'Which red-breasted bird is a Christmas card favourite in Britain?', a: 'Robin', cat: 'Christmas', diff: 3, s: 'The robin is a British Christmas card favourite.', why: 'Postmen were once nicknamed robins for their red uniforms.' },
+];
+
+export interface SantaCarol { emoji: string; answers: string[]; why: string }
+export const SANTA_CAROLS: SantaCarol[] = [
+  { emoji: '🎅 🔔 🔔 🔔', answers: ['Jingle Bells'], why: 'Bells, sleigh and Santa — Jingle Bells.' },
+  { emoji: '🦌 🔴 👃', answers: ['Rudolph the Red-Nosed Reindeer', 'Rudolph'], why: 'The reindeer with the glowing nose.' },
+  { emoji: '🌙 ✨ 🌲 🤫', answers: ['Silent Night'], why: 'A calm, quiet night under stars.' },
+  { emoji: '☃️ 🎩 ⛄', answers: ['Frosty the Snowman'], why: 'A snowman with a hat — Frosty.' },
+  { emoji: '🔔 🎸 🎶', answers: ['Jingle Bell Rock'], why: 'Bells plus a guitar groove: Jingle Bell Rock.' },
+  { emoji: '🤴 🤴 🤴 ⭐', answers: ['We Three Kings'], why: 'Three kings following a star.' },
+  { emoji: '🌰 🔥 🎶', answers: ['The Christmas Song', 'Chestnuts Roasting on an Open Fire'], why: 'Chestnuts roasting on an open fire…' },
+  { emoji: '🎅 🏙️ 🌙', answers: ['Santa Claus Is Coming to Town'], why: 'Santa is arriving in town tonight.' },
+  { emoji: '👼 🎺 🌟', answers: ['Angels We Have Heard on High'], why: 'Angels singing in the sky.' },
+  { emoji: '🎁 ❤️ 🎄', answers: ['All I Want for Christmas Is You'], why: 'A gift, love and Christmas — Mariah\u2019s hit.' },
+  { emoji: '🛷 ❄️ 🎶', answers: ['Sleigh Ride'], why: 'A ride through the snow in a sleigh.' },
+  { emoji: '🔔 👂 🎄', answers: ['Do You Hear What I Hear'], why: 'Bells ringing through the night.' },
+];
+
+export interface NaughtyNice { statement: string; isTrue: boolean; why: string }
+export const SANTA_NAUGHTY: NaughtyNice[] = [
+  { statement: 'Christmas Day falls on 25 December in the Gregorian calendar.', isTrue: true, why: 'Yes — 25 December.' },
+  { statement: 'Reindeer can really fly all year round.', isTrue: false, why: 'Flying reindeer belong to stories, not nature.' },
+  { statement: 'Stockings are traditionally hung up at Christmas.', isTrue: true, why: 'A classic Christmas Eve tradition.' },
+  { statement: 'The Grinch invented Christmas trees.', isTrue: false, why: 'Trees predate the Grinch stories by centuries.' },
+  { statement: 'Boxing Day is celebrated on 26 December in some countries.', isTrue: true, why: 'A public holiday in Britain, Canada, Australia and more.' },
+  { statement: 'Turkey is a traditional Christmas food in every country in the world.', isTrue: false, why: 'Foods vary widely — many countries have entirely different festive meals.' },
+  { statement: 'Carols are traditional Christmas songs.', isTrue: true, why: 'Carols are festive songs sung at Christmas.' },
+  { statement: 'You can only see the North Star at Christmas.', isTrue: false, why: 'Polaris is visible year-round from the Northern Hemisphere.' },
+  { statement: 'Candles and lights are common Christmas symbols.', isTrue: true, why: 'Lights symbolise hope in the darkest season.' },
+  { statement: 'Elves build toys in factories in real life.', isTrue: false, why: 'Workshop elves are part of the Santa story, not reality.' },
+  { statement: 'Santa\u2019s sleigh in the classic stories is pulled by reindeer.', isTrue: true, why: 'Yes — reindeer power, storybook edition.' },
+  { statement: 'Every country celebrates Christmas on the same date.', isTrue: false, why: 'Dates and traditions differ by country and calendar.' },
 ];

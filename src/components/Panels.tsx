@@ -355,10 +355,85 @@ function PacksPanel({ notify, onClose, onPlayPack }: { notify: (t: string, k?: s
   );
 }
 
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = []; let field = ''; let inQ = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQ) {
+      if (ch === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else inQ = false; }
+      else field += ch;
+    } else if (ch === '"') inQ = true;
+    else if (ch === ',') { row.push(field); field = ''; }
+    else if (ch === '\n') { row.push(field); field = ''; rows.push(row); row = []; }
+    else if (ch === '\r') { /* skip */ }
+    else field += ch;
+  }
+  row.push(field);
+  if (row.length > 1 || row[0].trim()) rows.push(row);
+  return rows;
+}
+
 function AdminPanel({ onClose, notify }: { onClose: () => void; notify: (t: string, k?: string) => void }) {
   const [token, setToken] = useState(sessionStorage.getItem('offbeat-admin-token') || '');
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(false);
+  const [csvText, setCsvText] = useState('');
+  const [importBusy, setImportBusy] = useState(false);
+  const [importResult, setImportResult] = useState<any>(null);
+  const parsedCsv = useMemo(() => {
+    const rows = parseCsv(csvText).filter((r) => r.some((c) => c.trim()));
+    const errors: string[] = [];
+    const questions: any[] = [];
+    if (!rows.length) return { questions, errors, total: 0 };
+    const header = rows[0].map((h) => h.trim().toLowerCase());
+    const hasHeader = header.includes('prompt') || header.includes('answer');
+    const col = (names: string[], fallback: number) => {
+      const idx = names.map((n) => header.indexOf(n)).find((i) => i >= 0);
+      return idx != null && hasHeader ? idx : fallback;
+    };
+    const cPrompt = col(['prompt', 'question'], 0), cAnswer = col(['answer'], 1);
+    const cOpts = [col(['option1', 'wrong1'], 2), col(['option2', 'wrong2'], 3), col(['option3', 'wrong3'], 4)];
+    const cCat = col(['category'], 5), cDiff = col(['difficulty'], 6);
+    const dataRows = hasHeader ? rows.slice(1) : rows;
+    dataRows.forEach((r, i) => {
+      const prompt = (r[cPrompt] || '').trim(), answer = (r[cAnswer] || '').trim();
+      if (prompt.length < 4) { errors.push(`Row ${i + (hasHeader ? 3 : 2)}: prompt too short.`); return; }
+      if (!answer) { errors.push(`Row ${i + (hasHeader ? 3 : 2)}: missing answer.`); return; }
+      questions.push({
+        prompt, answer,
+        distractors: cOpts.map((c) => (r[c] || '').trim()).filter(Boolean),
+        category: (r[cCat] || '').trim() || 'Imported',
+        difficulty: Math.min(3, Math.max(1, Math.round(Number((r[cDiff] || '').trim()) || 2))),
+      });
+    });
+    return { questions, errors, total: dataRows.length };
+  }, [csvText]);
+
+  const downloadTemplate = () => {
+    const csv = 'prompt,answer,option1,option2,option3,category,difficulty\n"Which planet is known as the Red Planet?","Mars","Venus","Jupiter","Mercury","Space",2\n"How many sides does a hexagon have?","6","5","7","8","Mathematics",1\n';
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'offbeat-questions-template.csv'; a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const doImport = async () => {
+    setImportBusy(true);
+    try {
+      const res = await fetch('/api/admin/imports', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(token ? { 'x-admin-token': token } : {}) },
+        body: JSON.stringify({ questions: parsedCsv.questions }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Import failed');
+      setImportResult(json);
+      notify(`Imported ${json.added} questions · ${json.duplicates} duplicates skipped. Bank now has ${json.total} imported items.`, 'good');
+    } catch (e: any) { notify(e.message || 'Import failed.', 'bad'); }
+    setImportBusy(false);
+  };
   const pools = useMemo(() => poolCounts(), []);
   const dupFacts = useMemo(() => {
     const seen = new Set<string>(); let dups = 0;
@@ -400,6 +475,51 @@ function AdminPanel({ onClose, notify }: { onClose: () => void; notify: (t: stri
           )}
           {data.reports?.length > 0 && (<><h4>Reports</h4>{data.reports.map((r: any, i: number) => <p key={i} className="field-hint">[{r.questionId}] {r.prompt} — {r.reason}</p>)}</>)}
         </div>
+      )}
+      <h3 className="display" style={{ marginTop: 22 }}>Import questions (CSV)</h3>
+      <p className="field-hint">
+        Columns: <span className="mono">prompt, answer, option1, option2, option3, category, difficulty</span> (1–3).
+        Imported questions join MCQ-style rounds (Survival, Speed, Odd One Out, Higher/Lower, Two Truths, Fake Friend).
+        Duplicates are detected by prompt text; imports are saved on the server and survive restarts.
+      </p>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '10px 0' }}>
+        <button type="button" className="btn btn-sm" onClick={downloadTemplate}>⬇ Download template CSV</button>
+        <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
+          📂 Choose .csv file
+          <input type="file" accept=".csv,text/csv" hidden onChange={(e) => {
+            const f = e.target.files?.[0]; if (!f) return;
+            const reader = new FileReader();
+            reader.onload = () => { setCsvText(String(reader.result || '')); setImportResult(null); };
+            reader.readAsText(f);
+          }} />
+        </label>
+      </div>
+      <div className="field">
+        <label htmlFor="csv-paste">…or paste CSV here</label>
+        <textarea id="csv-paste" className="input" rows={5} value={csvText} onChange={(e) => { setCsvText(e.target.value); setImportResult(null); }} placeholder={'prompt,answer,option1,option2,option3,category,difficulty\n"Capital of Japan?","Tokyo","Seoul","Beijing","Osaka","Geography",1'} style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: '.82rem' }} />
+      </div>
+      {parsedCsv.total > 0 && (
+        <div style={{ marginTop: 8 }}>
+          <p style={{ fontWeight: 700, margin: '6px 0' }}>
+            Preview: {parsedCsv.questions.length} valid row{parsedCsv.questions.length === 1 ? '' : 's'} of {parsedCsv.total}
+            {parsedCsv.errors.length ? ` · ${parsedCsv.errors.length} problem row${parsedCsv.errors.length === 1 ? '' : 's'}` : ''}
+          </p>
+          {parsedCsv.errors.slice(0, 6).map((e, i) => <p key={i} className="field-hint" style={{ color: 'var(--vermilion)', fontWeight: 700 }}>{e}</p>)}
+          <table className="plain" style={{ marginTop: 8 }}>
+            <thead><tr><th>Prompt</th><th>Answer</th><th>Category</th><th>Diff</th></tr></thead>
+            <tbody>{parsedCsv.questions.slice(0, 8).map((q: any, i: number) => (
+              <tr key={i}><td>{q.prompt}</td><td>{q.answer}</td><td>{q.category}</td><td>{q.difficulty}</td></tr>
+            ))}</tbody>
+          </table>
+          <button type="button" className="btn btn-vermilion" style={{ marginTop: 10 }} disabled={importBusy || !parsedCsv.questions.length} onClick={doImport}>
+            {importBusy ? 'Importing…' : `Import ${parsedCsv.questions.length} questions`}
+          </button>
+        </div>
+      )}
+      {importResult && (
+        <p style={{ fontWeight: 700, marginTop: 10 }} role="status">
+          ✅ Added {importResult.added} · skipped {importResult.duplicates} duplicates · server bank total: {importResult.total} imported questions.
+        </p>
       )}
       <h3 className="display" style={{ marginTop: 20 }}>Question pool — honest counts</h3>
       <p className="field-hint">Base items are curated datasets; “playable” counts distinct prompt combinations generated from them (e.g. every valid category×letter). Templated items come from verified reference data or computed maths — never invented “sources”.</p>

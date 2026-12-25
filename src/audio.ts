@@ -48,7 +48,7 @@ function noise(dur = 0.08, delay = 0, freq = 1800) {
   src.start(t0);
 }
 
-export type SfxName = 'click' | 'submit' | 'correct' | 'wrong' | 'tick' | 'join' | 'ready' | 'win' | 'reveal' | 'power' | 'paper' | 'lever';
+export type SfxName = 'click' | 'submit' | 'correct' | 'wrong' | 'tick' | 'join' | 'ready' | 'win' | 'reveal' | 'power' | 'paper' | 'lever' | 'gift' | 'freeze' | 'unmask';
 
 export function sfx(name: SfxName) {
   switch (name) {
@@ -64,6 +64,9 @@ export function sfx(name: SfxName) {
     case 'power': blip(880, 0.1, 'triangle', 0, 1320); blip(1320, 0.14, 'triangle', 0.09); break;
     case 'lever': noise(0.1, 0, 500); blip(180, 0.2, 'square', 0.05, 90); break;
     case 'win': [523, 659, 784, 1046, 784, 1046].forEach((f, i) => blip(f, 0.16, 'triangle', i * 0.11)); break;
+    case 'gift': [659, 880, 1174].forEach((f, i) => blip(f, 0.13, 'triangle', i * 0.09)); break;
+    case 'freeze': blip(1560, 0.35, 'sine', 0, 420); noise(0.25, 0.05, 3200); break;
+    case 'unmask': blip(392, 0.12, 'square'); blip(311, 0.12, 'square', 0.12); blip(466, 0.3, 'square', 0.24); break;
   }
 }
 

@@ -8,6 +8,7 @@ import Panels, { type PanelKind } from './components/Panels';
 import Character from './components/Characters';
 import {
   loadProfile, saveProfile, computeAchievements, ACHIEVEMENTS,
+  applyStreakToday, hatsForStreak,
   type Profile,
 } from './progression';
 import { configureAudio, sfx, buzz } from './audio';
@@ -27,10 +28,21 @@ export default function App() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [reactions, setReactions] = useState<FloatReaction[]>([]);
   const [inviteCode] = useState(() => new URLSearchParams(window.location.search).get('room')?.toUpperCase() || '');
+  const [challenge, setChallenge] = useState<{ seed: string; mode: string } | null>(() => {
+    const raw = new URLSearchParams(window.location.search).get('challenge');
+    if (!raw) return null;
+    const [seed, mode] = raw.split('.');
+    if (!seed) return null;
+    const okModes = ['mind-wars', 'survival', 'odd-mind', 'brain-bridge', 'fake-friend', 'santa-sack', 'timeline', 'pixel'];
+    return { seed: seed.slice(0, 40), mode: okModes.includes(mode) ? mode : 'mind-wars' };
+  });
   const [inviteDismissed, setInviteDismissed] = useState(false);
   const socketRef = useRef<Socket | null>(null);
   const savedMatchRef = useRef('');
   const powerupsUsedRef = useRef<Set<string>>(new Set());
+  // Server-clock offset: phones with skewed clocks still see true countdowns.
+  const clockOffsetRef = useRef(0);
+  const serverNow = useCallback(() => Date.now() + clockOffsetRef.current, []);
 
   const notify = useCallback((text: string, kind = 'info') => {
     const id = Date.now() + Math.random();
@@ -53,7 +65,10 @@ export default function App() {
     const socket = io({ transports: ['websocket', 'polling'] });
     socketRef.current = socket;
 
-    socket.on('room:state', (v: any) => { setView(v); setBusy(false); });
+    socket.on('room:state', (v: any) => {
+      if (typeof v?.serverTime === 'number') clockOffsetRef.current = v.serverTime - Date.now();
+      setView(v); setBusy(false);
+    });
     socket.on('room:toast', (t: any) => {
       notify(t.text, t.kind || 'info');
       if (t.kind === 'power') sfx('power');
@@ -207,6 +222,39 @@ export default function App() {
     const matchFlags = [...flags].filter((f) => f !== 'perfect-like');
     if (won && powerupsUsedRef.current.size === 0) matchFlags.push('no-power-win');
 
+    // ---- revamp: daily streak (any finished match), rare-answer album, rivals ----
+    const streak = applyStreakToday(p.streak);
+    const hatsUnlocked = hatsForStreak(streak.current, p.hatsUnlocked || []);
+    const rivals = { ...(p.rivals || {}) };
+    for (const s of results.standings) {
+      if (s.id === meId || s.isBot || s.isSpectator) continue;
+      const key = String(s.name || 'Player').toLowerCase();
+      const prevR = rivals[key] || { name: s.name, characterId: s.characterId, color: s.color, theyBeatMe: 0, iBeatThem: 0, lastAt: 0 };
+      rivals[key] = {
+        ...prevR, characterId: s.characterId, color: s.color, lastAt: Date.now(),
+        theyBeatMe: prevR.theyBeatMe + (s.score > meStanding.score ? 1 : 0),
+        iBeatThem: prevR.iBeatThem + (meStanding.score > s.score ? 1 : 0),
+      };
+    }
+    const album = [...(p.album || [])];
+    const seenAlbum = new Set(album.map((a) => a.text.toLowerCase()));
+    for (const round of history) {
+      if (round.mode !== 'odd-mind') continue;
+      const myEntry = (round.entries || []).find((e: any) => e.playerId === meId);
+      if (myEntry?.canonical && myEntry?.groupSize === 1 && myEntry?.correct) {
+        const text = String(myEntry.canonical);
+        if (!seenAlbum.has(text.toLowerCase())) {
+          album.push({ text, category: round.category || 'Odd Mind', at: Date.now() });
+          seenAlbum.add(text.toLowerCase());
+        }
+      }
+    }
+    const lastMatch = {
+      mode: results.mode || 'mind-wars', code: view.code, won,
+      place: contenders.findIndex((x: any) => x.id === meId) + 1 || 0,
+      players: contenders.length, winnerName: winner?.name || '', at: Date.now(),
+    };
+
     const xpGain = 20 + correct * 2 + uniques * 5 + history.length * 2 + (won ? 30 : 5);
     const next: Profile = {
       ...p,
@@ -218,7 +266,7 @@ export default function App() {
       totalAnswers: p.totalAnswers + answers,
       uniqueAnswers: p.uniqueAnswers + uniques,
       categoryStats,
-      daily,
+      daily, streak, rivals, album: album.slice(-80), lastMatch, hatsUnlocked,
       history: [{
         code: view.code, at: Date.now(), mode: results.mode || 'mind-wars',
         rounds: history.length, place: contenders.findIndex((s: any) => s.id === meId) + 1 || 0,
@@ -235,6 +283,21 @@ export default function App() {
     next.achievements = computeAchievements(next, { bluffFools, flags: matchFlags });
     const fresh = next.achievements.filter((id) => !before.has(id));
     updateProfile(next);
+    // Challenge Link: post this run's score to the shared seed leaderboard.
+    const chSeed = (view.settings as any)?.challengeSeed as string | undefined;
+    if (chSeed) {
+      fetch('/api/challenge/score', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ seed: chSeed, name: p.name.trim() || 'Player', score: meStanding.score }),
+      }).then((r) => r.json()).then((j: any) => {
+        if (j?.ok) {
+          const target = Number(sessionStorage.getItem('offbeat-challenge-target') || 0);
+          if (target > 0 && meStanding.score > target) notify(`🔗 Challenge crushed! ${meStanding.score} beats ${target}.`, 'power');
+          else if (j.rank === 1) notify(`🔗 You top the challenge board with ${meStanding.score}!`, 'power');
+          else notify(`🔗 Challenge score saved: ${meStanding.score} (rank #${j.rank}).`, 'good');
+        }
+      }).catch(() => { /* offline */ });
+    }
     if (fresh.length) {
       setTimeout(() => {
         notify(`🏆 Achievement unlocked: ${fresh.map((id) => ACHIEVEMENTS.find((a) => a.id === id)?.name || id).join(', ')}`, 'power');
@@ -264,6 +327,26 @@ export default function App() {
           {view.settings.daily && <span className="chip" style={{ background: 'var(--butter)' }}>DAILY</span>}
           <span className="conn-dot chip" style={{ background: 'var(--grass)' }}>● connected</span>
         </header>
+      )}
+
+      {challenge && !inRoom && (
+        <div style={{ display: 'flex', justifyContent: 'center', padding: '12px 16px 0' }}>
+          <div className="paper-card" style={{ padding: '12px 18px', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }} role="status">
+            <Character id={9} color="#F33B24" size={44} mood="confident" />
+            <span style={{ fontWeight: 700 }}>🔗 A friend challenged you — same questions, same chaos. Beat their score!</span>
+            <button type="button" className="btn btn-sm btn-vermilion" onClick={async () => {
+              const seed = challenge.seed;
+              setChallenge(null);
+              try {
+                const res = await fetch(`/api/challenge/scores?seed=${encodeURIComponent(seed)}`);
+                const json = await res.json();
+                if (json?.best) sessionStorage.setItem('offbeat-challenge-target', String(json.best.score));
+              } catch { /* ignore */ }
+              void createFlow({ mode: challenge.mode, rounds: challenge.mode === 'santa-sack' ? 8 : 5, challengeSeed: seed, botsEnabled: true, practiceBots: 2 }, undefined, true);
+            }}>Accept challenge</button>
+            <button type="button" className="btn btn-sm btn-text" onClick={() => setChallenge(null)}>Dismiss</button>
+          </div>
+        </div>
       )}
 
       {showInvite && (
@@ -322,6 +405,9 @@ export default function App() {
           onPowerup={async (kind) => { const r = await emitAck('powerup', { kind }); if (r?.ok) powerupsUsedRef.current.add(kind); return r; }}
           onAdvance={() => { void emitAck('advancePhase', {}); }}
           onLeave={() => void leaveFlow()}
+          nowFn={serverNow}
+          onStealBet={async () => emitAck('stealBet', {})}
+          onWager={async (amount: number) => emitAck('placeWager', { amount })}
         />
       )}
 

@@ -6,14 +6,15 @@
 import {
   COUNTRIES, ANIMALS, FOODS, CITIES, SPORTS, FRUITS, ELEMENTS, FACTS,
   ESTIMATES, BRIDGES, BLUFFS, TIMELINE_EVENTS, WHO_PROMPTS, ODD_GROUPS,
-  PIXEL_SHAPES, uniq,
+  PIXEL_SHAPES, INDIA_STATES, SANTA_MCQS, SANTA_CAROLS, SANTA_NAUGHTY, uniq,
 } from './data';
 import { makeRng, shuffled, pick, hashString } from './validation';
 
 export type ModeId =
   | 'odd-mind' | 'brain-bridge' | 'estimate' | 'bluff' | 'category-chaos'
   | 'survival' | 'chain' | 'who-knows' | 'pixel' | 'timeline'
-  | 'odd-one' | 'higher-lower' | 'two-truths' | 'speed' | 'mind-wars';
+  | 'odd-one' | 'higher-lower' | 'two-truths' | 'speed' | 'mind-wars'
+  | 'fake-friend' | 'santa-sack';
 
 export interface ModeMeta {
   id: ModeId; name: string; tagline: string; how: string; color: string; duration: number;
@@ -35,6 +36,8 @@ export const MODES: ModeMeta[] = [
   { id: 'two-truths', name: 'Two Truths & a Lie', tagline: 'Spot the fib', how: 'Two statements are true, one is invented. Find the lie.', color: '#FF91B8', duration: 18 },
   { id: 'speed', name: 'Speed Round', tagline: 'As many as you can, fast', how: 'Answer rapid-fire questions for 45 seconds. Correct = points, wrong = time lost.', color: '#F33B24', duration: 45 },
   { id: 'mind-wars', name: 'Mind Wars', tagline: 'The flagship mixed tournament', how: 'Ten rounds, every mechanic, power-ups and a comeback finale.', color: '#171717', duration: 20 },
+  { id: 'fake-friend', name: 'Fake Friend', tagline: 'One faker hides among you', how: 'Answer quick questions about the featured player. One secret saboteur tries to blend in — unmask them at the vote!', color: '#FF91B8', duration: 20 },
+  { id: 'santa-sack', name: "Santa's Sack", tagline: 'Christmas gifts, coal and carols', how: 'Answer Christmas questions, guess emoji carols and judge naughty-or-nice. Correct answers win mystery gifts!', color: '#F33B24', duration: 25 },
 ];
 
 export const modeMeta = (id: ModeId) => MODES.find((m) => m.id === id) ?? MODES[0];
@@ -48,6 +51,7 @@ export const CATEGORY_BANKS: Record<string, string[]> = {
   Sport: uniq(SPORTS),
   Fruit: uniq(FRUITS),
   Element: uniq(ELEMENTS.map((e) => e[1])),
+  'Indian State': uniq(INDIA_STATES.map((st) => st[0])),
 };
 
 export function bankForLetter(bank: string[], letter: string): string[] {
@@ -86,6 +90,7 @@ export interface Question {
   lieIndex?: number;
   starter?: string;
   choices?: string[];               // who-knows
+  subtype?: string;                 // santa-sack / fake-friend round kinds
 }
 
 const FALSE_STATEMENTS = [
@@ -130,6 +135,45 @@ function mcqFromFact(rng: () => number, maxDiff = 3): Question {
   };
 }
 
+export type SantaKind = 'mcq' | 'carol' | 'naughty';
+
+/** Builds one Santa's Sack question of the requested kind (server cycles kinds per round). */
+export function buildSantaQuestion(rng: () => number, kind: SantaKind, used: Set<string> = new Set()): Question {
+  if (kind === 'carol') {
+    const avail = SANTA_CAROLS.filter((c) => !used.has(c.emoji));
+    const c = pick(avail.length ? avail : SANTA_CAROLS, rng);
+    used.add(c.emoji);
+    return {
+      id: `santa-carol-${hashString(c.emoji)}`, mode: 'santa-sack', category: 'Christmas carol',
+      difficulty: 2, prompt: c.emoji, accepted: c.answers, answer: c.answers[0],
+      why: c.why, hint: 'Name that carol from the emoji clue.', subtype: 'carol',
+    };
+  }
+  if (kind === 'naughty') {
+    const avail = SANTA_NAUGHTY.filter((n) => !used.has(n.statement));
+    const n = pick(avail.length ? avail : SANTA_NAUGHTY, rng);
+    used.add(n.statement);
+    return {
+      id: `santa-nn-${hashString(n.statement)}`, mode: 'santa-sack', category: 'Naughty or nice',
+      difficulty: 2, prompt: n.statement, options: ['True', 'False'],
+      answer: n.isTrue ? 'True' : 'False', why: n.why,
+      hint: 'True or false — judge it like Santa would.', subtype: 'naughty',
+    };
+  }
+  const avail = SANTA_MCQS.filter((f) => !used.has(f.q));
+  const fact = pick(avail.length ? avail : SANTA_MCQS, rng);
+  used.add(fact.q);
+  const distractors = shuffled(SANTA_MCQS.filter((f) => f.a !== fact.a && f.cat === fact.cat), rng).slice(0, 3);
+  const filler = shuffled(SANTA_MCQS.filter((f) => f.a !== fact.a && !distractors.includes(f)), rng);
+  while (distractors.length < 3 && filler.length) distractors.push(filler.pop()!);
+  const options = shuffled([fact.a, ...distractors.map((d) => d.a)], rng);
+  return {
+    id: `santa-mcq-${hashString(fact.q)}`, mode: 'santa-sack', category: fact.cat,
+    difficulty: fact.diff, prompt: fact.q, options, answer: fact.a,
+    why: fact.why, hint: 'A Christmas brain-teaser.', subtype: 'mcq',
+  };
+}
+
 const CATEGORIES_FOR_CHAOS = ['Country', 'Animal', 'Food', 'City', 'Sport'];
 
 export function buildQuestion(
@@ -152,7 +196,7 @@ export function buildQuestion(
       return {
         id: `odd-${category}-${letter}-${valid.length}`, mode, category,
         difficulty: (opts.difficulty ?? 2) as any,
-        prompt: `Name a ${category.toLowerCase()} beginning with ${letter}.`,
+        prompt: `Name ${/^[aeiou]/i.test(category) ? 'an' : 'a'} ${category.toLowerCase()} beginning with ${letter}.`,
         letter, valid,
         hint: `Begins with ${letter}. There are ${valid.length} in our bank… how many can you think of?`,
         why: `${valid.length} valid ${category.toLowerCase()}s start with ${letter} in the OFFBEAT bank.`,
@@ -239,8 +283,17 @@ export function buildQuestion(
       };
     }
     case 'timeline': {
-      const picks = shuffled(TIMELINE_EVENTS.filter((e) => !used.has(e.event)), rng).slice(0, 4);
-      const events = (picks.length === 4 ? picks : shuffled(TIMELINE_EVENTS, rng).slice(0, 4));
+      const takeDistinctYears = (src: typeof TIMELINE_EVENTS, n: number) => {
+        const out: typeof TIMELINE_EVENTS = [];
+        const ys = new Set<number>();
+        for (const e of src) {
+          if (!ys.has(e.year)) { out.push(e); ys.add(e.year); }
+          if (out.length === n) break;
+        }
+        return out;
+      };
+      let events = takeDistinctYears(shuffled(TIMELINE_EVENTS.filter((e) => !used.has(e.event)), rng), 4);
+      if (events.length < 4) events = takeDistinctYears([...events, ...shuffled(TIMELINE_EVENTS, rng)], 4);
       events.forEach((e) => used.add(e.event));
       return {
         id: `time-${hashString(events.map((e) => e.event).join('|'))}`, mode,
@@ -267,9 +320,13 @@ export function buildQuestion(
     }
     case 'higher-lower': {
       const pool = ESTIMATES.filter((e) => !e.year && e.base && e.base !== 'billion' && e.value > 1);
-      const a = pick(pool, rng);
-      let b = pick(pool.filter((x) => x.q !== a.q && Math.abs(Math.log10(x.value) - Math.log10(a.value)) > 0.3), rng);
-      if (!b) b = ESTIMATES.find((e) => e.q !== a.q)!;
+      const byUnit = new Map<string, typeof pool>();
+      for (const e of pool) { const arr = byUnit.get(e.unit) || []; arr.push(e); byUnit.set(e.unit, arr); }
+      const groups = [...byUnit.values()].filter((g) => g.length >= 2);
+      const group = groups.length ? pick(groups, rng) : pool;
+      const a = pick(group, rng);
+      let b = pick(group.filter((x) => x.q !== a.q && Math.abs(Math.log10(x.value) - Math.log10(a.value)) > 0.3), rng);
+      if (!b) b = pick(group.filter((x) => x.q !== a.q), rng) || ESTIMATES.find((e) => e.q !== a.q)!;
       const [first, second] = rng() < 0.5 ? [a, b] : [b, a];
       const bigger = first.value >= second.value ? 0 : 1;
       return {
@@ -294,6 +351,16 @@ export function buildQuestion(
         why: `The lie was: “${lie}” The other two are true.`,
         hint: 'Absolutes like "always" and "never" are suspicious…',
       };
+    }
+    case 'fake-friend': {
+      const q = mcqFromFact(rng, 3);
+      q.mode = 'fake-friend';
+      q.id = 'ff-' + q.id;
+      q.subtype = 'mcq';
+      return q;
+    }
+    case 'santa-sack': {
+      return buildSantaQuestion(rng, 'mcq', used);
     }
     default: {
       const q = mcqFromFact(rng, 2);
@@ -345,6 +412,8 @@ export function poolCounts(): PoolStat[] {
     { mode: 'higher-lower', base: ESTIMATES.filter((e) => !e.year).length, playable: 0, note: 'pairwise comparisons of numeric facts' },
     { mode: 'two-truths', base: FACTS.length + FALSE_STATEMENTS.length, playable: 0, note: '2 true statements + 1 curated false statement' },
     { mode: 'speed', base: FACTS.filter((f) => f.diff === 1).length, playable: FACTS.filter((f) => f.diff === 1).length, note: 'easy curated facts under time pressure' },
+    { mode: 'fake-friend', base: FACTS.length, playable: FACTS.length, note: 'text questions anyone can attempt; roles change the stakes' },
+    { mode: 'santa-sack', base: SANTA_MCQS.length + SANTA_CAROLS.length + SANTA_NAUGHTY.length, playable: SANTA_MCQS.length + SANTA_CAROLS.length + SANTA_NAUGHTY.length, note: 'seasonal Christmas set: MCQs + emoji carols + naughty-or-nice' },
   ] as PoolStat[]).map((p) => {
     if (p.mode === 'higher-lower') {
       const n = p.base; p.playable = (n * (n - 1)) / 2;

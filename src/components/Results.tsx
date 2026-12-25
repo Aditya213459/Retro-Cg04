@@ -132,7 +132,18 @@ export default function Results({ view, humour, onRematch, onBackLobby, onLeave,
     if (ref.current) gsap.fromTo(ref.current, { scaleY: 0.55, opacity: 0, rotation: -2, transformOrigin: '50% 0%' }, { scaleY: 1, opacity: 1, rotation: -0.4, duration: 0.85, ease: 'power3.out' });
     sfx('paper'); sfx('win');
   }, []);
-  const d = useMemo(() => (results ? derive(results) : null), [results]);
+  const d = useMemo(() => {
+    if (!results) return null;
+    const derived = derive(results);
+    const serverAwards = (results.awards || []).filter((a: any) => a?.title && a?.playerId);
+    if (serverAwards.length) {
+      derived.awards = serverAwards.map((a: any) => ({
+        title: a.title, playerId: a.playerId, name: a.name || 'Someone',
+        detail: humour ? (a.text || '') : '',
+      }));
+    }
+    return derived;
+  }, [results, humour]);
   if (!results || !d) return <main className="news-wrap"><p>Printing the newspaper…</p></main>;
 
   const standings = results.standings;

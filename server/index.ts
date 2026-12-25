@@ -16,6 +16,7 @@ import {
 import {
   buildQuestion, dailyQuestions, modeMeta, poolCounts, totalPlayableQuestions,
   CATEGORY_BANKS, type ModeId, type Question,
+  buildSantaQuestion, type SantaKind,
 } from '../shared/questions';
 import { BLUFFS } from '../shared/data';
 
@@ -47,7 +48,7 @@ function genCode(): string {
 
 const VALID_MODES: ModeId[] = [
   'odd-mind', 'brain-bridge', 'estimate', 'bluff', 'category-chaos', 'survival',
-  'chain', 'who-knows', 'pixel', 'timeline', 'odd-one', 'higher-lower', 'two-truths', 'speed', 'mind-wars',
+  'chain', 'who-knows', 'pixel', 'timeline', 'odd-one', 'higher-lower', 'two-truths', 'speed', 'mind-wars', 'fake-friend', 'santa-sack',
 ];
 
 interface Settings {
@@ -57,6 +58,8 @@ interface Settings {
   passwordHash?: string; familyFriendly: boolean; finalMultiplier: number;
   language: string; daily: boolean; practiceBots: number; customPackName?: string;
   customPack?: any[] | null;
+  publicRoom: boolean; stealEnabled: boolean; wagersEnabled: boolean;
+  challengeSeed?: string;
 }
 
 const defaultSettings = (partial: any = {}): Settings => ({
@@ -76,6 +79,10 @@ const defaultSettings = (partial: any = {}): Settings => ({
   finalMultiplier: partial.finalMultiplier === 1 ? 1 : 2,
   language: ['en', 'hi', 'hinglish'].includes(partial.language) ? partial.language : 'en',
   daily: !!partial.daily,
+  publicRoom: !!partial.publicRoom,
+  challengeSeed: partial.challengeSeed ? String(partial.challengeSeed).slice(0, 40) : undefined,
+  stealEnabled: partial.stealEnabled !== false,
+  wagersEnabled: partial.wagersEnabled !== false,
   practiceBots: clamp(Math.round(partial.practiceBots ?? 0), 0, 5),
   customPackName: partial.customPack ? String(partial.customPack.name || 'Custom pack').slice(0, 40) : undefined,
   customPack: normalizeCustomPack(partial.customPack),
@@ -110,6 +117,7 @@ interface Player {
   joinedAt: number; score: number; lives: number; eliminated: boolean;
   powerups: Record<string, number>; stats: any; dailyPractice: boolean;
   lastReactionAt: number; graceTimer?: NodeJS.Timeout | null;
+  frozenUntil?: number;
 }
 
 interface Room {
@@ -118,12 +126,59 @@ interface Room {
   createdAt: number; timers: Set<NodeJS.Timeout>;
   match: any | null; emptyTimer: NodeJS.Timeout | null; lastActivity: number;
   matchNumber?: number;
+  seenQuestions?: Set<string>;
 }
 
 const rooms = new Map<string, Room>();
+
+// Admin-imported question bank (CSV imports persist on disk across restarts).
+interface ImportedQ { prompt: string; answer: string; distractors: string[]; category: string; difficulty: number }
+const IMPORTS_FILE = path.join(process.cwd(), 'data', 'imported-questions.json');
+let importedQuestions: ImportedQ[] = [];
+try {
+  const raw = fs.readFileSync(IMPORTS_FILE, 'utf8');
+  const parsed = JSON.parse(raw);
+  if (Array.isArray(parsed?.questions)) importedQuestions = parsed.questions.filter((q: any) => q?.prompt && q?.answer);
+} catch { /* first boot: no imports yet */ }
+function persistImports() {
+  try {
+    fs.mkdirSync(path.dirname(IMPORTS_FILE), { recursive: true });
+    fs.writeFileSync(IMPORTS_FILE, JSON.stringify({ questions: importedQuestions }, null, 2));
+  } catch (e) { console.error('[imports] persist failed', e); }
+}
+const MCQ_FAMILY = new Set(['survival', 'speed', 'odd-one', 'higher-lower', 'two-truths', 'fake-friend']);
+function maybeImported(room: Room, built: Question, rng: () => number): Question {
+  if (!importedQuestions.length || !MCQ_FAMILY.has(built.mode) || rng() > 0.35) return built;
+  const row = importedQuestions[Math.floor(rng() * importedQuestions.length)];
+  const pool = importedQuestions.map((q) => q.answer).filter((a) => a !== row.answer);
+  const distractors = [...row.distractors];
+  for (const cand of [...pool].sort(() => rng() - 0.5)) {
+    if (distractors.length >= 3) break;
+    if (!distractors.includes(cand)) distractors.push(cand);
+  }
+  if (!distractors.length) return built;
+  const options = [...distractors.slice(0, 3), row.answer].sort(() => rng() - 0.5);
+  return {
+    ...built, prompt: row.prompt, options, answer: row.answer,
+    category: row.category || built.category, difficulty: (row.difficulty >= 1 && row.difficulty <= 3 ? row.difficulty : built.difficulty) as Question['difficulty'],
+    why: 'From the admin-imported question bank.', hint: '',
+  };
+}
 const reports: any[] = [];
 let gamesPlayed = 0;
 const dailyCompetitive = new Map<string, boolean>(); // `${date}:${token}`
+
+// Rooms expire after 2 hours of INACTIVITY (sweep), not 2h after creation.
+setInterval(() => {
+  const cutoff = now() - 2 * 60 * 60 * 1000;
+  for (const room of [...rooms.values()]) {
+    if (room.lastActivity < cutoff) {
+      io.to(room.code).emit('room:removed', { reason: 'Room expired after 2 hours of inactivity.' });
+      clearRoomTimers(room);
+      rooms.delete(room.code);
+    }
+  }
+}, 5 * 60 * 1000).unref?.();
 
 function later(room: Room, ms: number, fn: () => void): NodeJS.Timeout {
   const t = setTimeout(() => { room.timers.delete(t); try { fn(); } catch (e) { console.error('[offbeat]', e); } }, ms);
@@ -171,6 +226,7 @@ function publicPlayer(p: Player) {
     ready: p.ready, connected: p.connected, isBot: p.isBot, isSpectator: p.isSpectator,
     lives: p.lives, eliminated: p.eliminated, score: p.score,
     powerups: { ...p.powerups }, joinedAt: p.joinedAt, stats: { ...p.stats },
+    hotStreak: !!(p.stats as any)?.hotStreak, frozen: ((p as any).frozenUntil || 0) > now(),
   };
 }
 
@@ -183,7 +239,7 @@ function answeredNow(room: Room, viewerId: string): boolean {
   const rs = room.match?.round;
   if (!rs) return false;
   if (rs.mode === 'chain') return (rs.chainByPlayer[viewerId]?.length ?? 0) > 0;
-  if (rs.mode === 'pixel') return !!rs.pixelFound[viewerId] || (rs.pixelAttempts[viewerId] ?? 0) >= 5;
+  if (rs.mode === 'pixel') return !!rs.pixelFound[viewerId] || (rs.pixelAttempts[viewerId] ?? 0) >= 4;
   if (rs.mode === 'speed') return false;
   if (rs.mode === 'who-knows') {
     return rs.stage === 'featured' ? viewerId === rs.featuredId && !!rs.featuredAnswer
@@ -192,6 +248,10 @@ function answeredNow(room: Room, viewerId: string): boolean {
   if (rs.mode === 'bluff') {
     return rs.stage === 'bluff' ? !!rs.bluffs[viewerId] : !!rs.picks[viewerId];
   }
+  if (rs.mode === 'fake-friend') {
+    return rs.stage === 'vote' ? !!rs.votes[viewerId] : !!rs.submissions[viewerId];
+  }
+  if (rs.mode === 'santa-sack' && rs.stage === 'gift') return !!rs.giftPicks[viewerId];
   return !!rs.submissions[viewerId];
 }
 
@@ -208,6 +268,7 @@ function publicQuestion(room: Room, viewer: Player): any {
   if (q.shapeId) base.shapeId = q.shapeId;
   if (q.starter) base.starter = q.starter;
   if (q.choices) base.choices = q.choices;
+  if ((q as any).subtype) base.subtype = (q as any).subtype;
   if (q.statements) base.statements = q.statements;
   if (q.unit) base.unit = q.unit;
   if (q.isYear) base.isYear = true;
@@ -243,6 +304,15 @@ function publicQuestion(room: Room, viewer: Player): any {
     default:
       if (q.options) base.options = q.options;
   }
+  if (q.mode === 'fake-friend') {
+    base.fakeStage = rs.stage;
+    base.myRole = viewer.id === rs.fakeId ? 'fake' : 'real';
+    if (rs.stage === 'vote') { base.prompt = 'Who is the Fake Friend?'; delete base.options; }
+  }
+  if (q.mode === 'santa-sack') {
+    base.santaStage = rs.stage;
+    if (rs.stage === 'gift') { base.prompt = 'Gift time! Give double points to a friend — or steal a rival\u2019s gift.'; delete base.options; }
+  }
   if (rs.hintsGiven?.[viewer.id] && q.hint) base.hint = q.hint;
   if (q.mode === 'who-knows') {
     base.stageRole = rs.stage === 'featured'
@@ -251,7 +321,7 @@ function publicQuestion(room: Room, viewer: Player): any {
     base.featuredId = rs.featuredId;
   }
   if (q.mode === 'bluff') base.bluffStage = rs.stage;
-  if (q.mode === 'pixel') base.pixelAttemptsLeft = Math.max(0, 5 - (rs.pixelAttempts[viewer.id] ?? 0));
+  if (q.mode === 'pixel') base.pixelAttemptsLeft = Math.max(0, 4 - (rs.pixelAttempts[viewer.id] ?? 0));
   return base;
 }
 
@@ -274,6 +344,7 @@ function buildView(room: Room, viewer: Player): any {
       durationMs: m.durationMs, answeredCount: activePlayers(room).filter((p) => !p.eliminated && answeredNow(room, p.id)).length,
       answeredIds: activePlayers(room).filter((p) => answeredNow(room, p.id)).map((p) => p.id),
       myFlags: {
+        frozen: ((viewer as any).frozenUntil || 0) > now(),
         double: !!m.round?.doubleUsed?.[viewer.id],
         shield: !!m.round?.shields?.[viewer.id],
         hint: !!m.round?.hintsGiven?.[viewer.id],
@@ -285,6 +356,29 @@ function buildView(room: Room, viewer: Player): any {
       reveal: m.phase === 'reveal' || m.phase === 'leaderboard' ? m.round.reveal : null,
       history: m.history,
       finalMultiplier: m.round?.finalMultiplier ?? 1,
+      myRole: m.round?.mode === 'fake-friend' ? (viewer.id === m.round.fakeId ? 'fake' : 'real') : undefined,
+      myWager: m.wagers?.[viewer.id] ?? 0,
+      stealInfo: (() => {
+        if (!room.settings.stealEnabled || !m.round || m.phase !== 'question') return null;
+        const total = m.questions.length;
+        if (total < 3 || m.roundIndex !== total - 2) return null;
+        const act = activePlayers(room).filter((x) => !x.eliminated).sort((a, b) => b.score - a.score);
+        const leader = act[0]; const last = act[act.length - 1];
+        if (!leader || !last || leader.id === last.id || (act[act.length - 2]?.score === last.score)) return null;
+        const youAreLast = viewer.id === last.id;
+        return {
+          leaderId: leader.id, leaderName: leader.name, youAreLast,
+          canBet: youAreLast && !m.stealUsed?.[viewer.id] && !m.stealBet,
+          betPlaced: !!m.stealBet, betTargetId: m.stealBet?.bettorId === viewer.id ? m.stealBet.targetId : null,
+        };
+      })(),
+      wagerInfo: (() => {
+        if (!room.settings.wagersEnabled || !m.round || m.phase !== 'question') return null;
+        const total = m.questions.length;
+        if (total < 3 || m.roundIndex !== total - 2) return null;
+        const stake = m.wagers?.[viewer.id] ?? 0;
+        return { stake, maxStake: Math.floor(viewer.score / 2), placed: stake > 0 };
+      })(),
     };
     if (room.status === 'finished') view.results = m.results;
   }
@@ -327,9 +421,11 @@ function buildQuestionList(room: Room): Question[] {
     const today = new Date().toISOString().slice(0, 10);
     return dailyQuestions(today, 7);
   }
-  const rng = makeRng(hashString(room.code + ':' + room.matchNumber + ':' + now()));
-  const used = new Set<string>();
-  const rounds = s.mode === 'survival' ? clamp(s.rounds, 5, 15) : s.rounds;
+  const rng = s.challengeSeed
+    ? makeRng(hashString('offbeat-challenge-' + s.challengeSeed))
+    : makeRng(hashString(room.code + ':' + room.matchNumber + ':' + now()));
+  const used = new Set<string>(room.seenQuestions || []);
+  const rounds = s.mode === 'survival' ? clamp(s.rounds, 5, 15) : s.mode === 'santa-sack' ? 8 : s.rounds;
   const qs: Question[] = [];
 
   if (s.customPack?.length) {
@@ -363,16 +459,32 @@ function buildQuestionList(room: Room): Question[] {
       let mode = pick(pool, rng);
       if (mode === last) mode = pick(pool.filter((x) => x !== last), rng);
       if (mode === 'bluff' && activePlayers(room).length < 2) mode = 'brain-bridge';
-      qs.push(buildOneQuestion(room, mode, rng, used, i));
+      qs.push(maybeImported(room, buildOneQuestion(room, mode, rng, used, i), rng));
       last = mode;
     }
     return qs;
   }
 
   const mode = s.mode;
+  if (mode === 'santa-sack') {
+    const kinds: SantaKind[] = ['mcq', 'carol', 'mcq', 'naughty', 'carol', 'naughty', 'mcq'];
+    const santaUsed = new Set<string>();
+    for (let i = 0; i < rounds; i++) {
+      if (i === rounds - 1) {
+        const q = buildSantaQuestion(rng, 'mcq', santaUsed);
+        q.subtype = 'gift';
+        qs.push(q);
+      } else {
+        qs.push(buildSantaQuestion(rng, kinds[i % kinds.length], santaUsed));
+      }
+    }
+    return qs;
+  }
   for (let i = 0; i < rounds; i++) {
-    const useMode = mode === 'bluff' && activePlayers(room).length < 2 ? 'brain-bridge' : mode;
-    qs.push(buildOneQuestion(room, useMode, rng, used, i));
+    let useMode: ModeId = mode;
+    if (mode === 'bluff' && activePlayers(room).length < 2) useMode = 'brain-bridge';
+    if (mode === 'fake-friend' && activePlayers(room).length < 3) useMode = 'odd-mind';
+    qs.push(maybeImported(room, buildOneQuestion(room, useMode, rng, used, i), rng));
   }
   return qs;
 }
@@ -388,9 +500,10 @@ function modeDuration(room: Room, q: Question): number {
 function startMatch(room: Room) {
   room.matchNumber = (room.matchNumber || 0) + 1;
   const questions = buildQuestionList(room);
+  room.seenQuestions = new Set([...(room.seenQuestions || []), ...questions.map((q) => q.id)]);
   for (const p of room.players.values()) {
     p.score = 0; p.lives = 3; p.eliminated = false;
-    p.stats = { rounds: 0, correct: 0, uniques: 0, fastestMs: null, answers: 0 };
+    p.stats = { rounds: 0, correct: 0, uniques: 0, fastestMs: null, answers: 0, streak: 0, bestStreak: 0, hotStreak: false };
     p.powerups = room.settings.powerupsEnabled ? { double: 1, hint: 1, 'extra-time': 0, shield: 0, 'second-chance': 0, swap: 0 } : {};
     p.ready = p.isBot;
     if (room.settings.daily && !p.isBot) {
@@ -403,7 +516,8 @@ function startMatch(room: Room) {
     kind: room.settings.mode === 'survival' ? 'survival' : 'points',
     questions, roundIndex: -1, phase: 'mode-intro', phaseEndsAt: 0,
     roundStartedAt: 0, durationMs: 0, round: null, history: [], results: null,
-    featuredRotation: 0, tiebreaksUsed: 0,
+    featuredRotation: 0, tiebreaksUsed: 0, fakeRotation: 0,
+    stealUsed: {}, stealBet: null, wagers: {},
   };
   room.status = 'playing';
   for (const p of room.players.values()) if (p.powerups && room.settings.powerupsEnabled && !p.isBot) { /* inventory in view */ }
@@ -422,6 +536,7 @@ function newRoundState(q: Question): any {
     speedState: {}, lastDelta: {}, reveal: null, finalMultiplier: (q as any).finalMultiplier || 1,
     presentation: q.mode === 'timeline' ? shuffled(q.events!.map((e) => e.event)) : undefined,
     ended: false,
+    fakeId: null, votes: {}, giftPicks: {}, santaKind: (q as any).subtype || null,
   };
 }
 
@@ -437,6 +552,12 @@ function startRound(room: Room) {
     const c = candidates[m.featuredRotation % Math.max(1, candidates.length)];
     rs.featuredId = c?.id ?? null;
     m.featuredRotation += 1;
+  }
+  if (q.mode === 'fake-friend') {
+    const candidates = activePlayers(room).filter((x) => !x.eliminated);
+    const fake = candidates[(m.fakeRotation || 0) % Math.max(1, candidates.length)];
+    rs.fakeId = fake?.id ?? null;
+    m.fakeRotation = (m.fakeRotation || 0) + 1;
   }
   if (q.mode === 'speed') {
     const rng = makeRng(hashString(q.id + room.code + m.roundIndex));
@@ -472,6 +593,8 @@ function scheduleStageEnd(room: Room, ms: number) {
     if (!rs || rs.ended) return;
     if (rs.mode === 'bluff' && rs.stage === 'bluff') return advanceBluffStage(room);
     if (rs.mode === 'who-knows' && rs.stage === 'featured') return advanceWhoStage(room);
+    if (rs.mode === 'fake-friend' && rs.stage === 'main') return advanceFakeStage(room);
+    if (rs.mode === 'santa-sack' && rs.stage === 'main' && m.roundIndex === m.questions.length - 1) return advanceSantaGiftStage(room);
     endRound(room);
   });
 }
@@ -490,7 +613,25 @@ function maybeFinishStageEarly(room: Room) {
   else if (rs.mode === 'who-knows') done = rs.stage === 'featured'
     ? !!rs.featuredAnswer
     : actives.filter((p) => p.id !== rs.featuredId).every((p) => !!rs.predictions[p.id]);
-  else if (['chain', 'pixel', 'speed'].includes(rs.mode)) return;
+  else if (rs.mode === 'pixel') done = actives.every((p) => !!rs.pixelFound[p.id] || (rs.pixelAttempts[p.id] ?? 0) >= 4);
+  else if (rs.mode === 'speed') done = actives.every((p) => !!rs.speedState[p.id]?.done);
+  else if (rs.mode === 'fake-friend') done = rs.stage === 'vote'
+    ? actives.every((x) => !!rs.votes[x.id])
+    : actives.every((x) => !!rs.submissions[x.id]);
+  else if (rs.mode === 'santa-sack' && rs.stage === 'gift') {
+    // Bots always get scheduled gift picks, so the stage waits for them;
+    // humans only need to pick if their finale answer was correct.
+    const eligible = actives.filter((x) => {
+      if (x.isBot) return true;
+      const sub = rs.submissions[x.id];
+      if (!sub) return false;
+      const raw = String(sub.value ?? '');
+      const qq = m.question as Question;
+      return qq.subtype === 'carol' ? !!matchAccepted(raw, qq.accepted!) : normalizeAnswer(raw) === normalizeAnswer(qq.answer!);
+    });
+    done = eligible.length > 0 && eligible.every((x) => !!rs.giftPicks[x.id]);
+  }
+  else if (rs.mode === 'chain') return;
   else done = actives.every((p) => !!rs.submissions[p.id]);
 
   if (done) {
@@ -498,6 +639,8 @@ function maybeFinishStageEarly(room: Room) {
     m.earlyTimer = later(room, 1100, () => {
       if (rs.mode === 'bluff' && rs.stage === 'bluff') advanceBluffStage(room);
       else if (rs.mode === 'who-knows' && rs.stage === 'featured') advanceWhoStage(room);
+      else if (rs.mode === 'fake-friend' && rs.stage === 'main') advanceFakeStage(room);
+      else if (rs.mode === 'santa-sack' && rs.stage === 'main' && m.roundIndex === m.questions.length - 1) advanceSantaGiftStage(room);
       else endRound(room);
     });
   }
@@ -548,6 +691,41 @@ function advanceWhoStage(room: Room) {
 }
 
 // ---------------------------------------------------------------- scoring
+function advanceFakeStage(room: Room) {
+  const m = room.match; const rs = m.round;
+  if (!m || !rs || rs.mode !== 'fake-friend' || rs.stage !== 'main' || rs.ended) return;
+  rs.stage = 'vote';
+  m.phaseEndsAt = now() + 15000;
+  scheduleStageEnd(room, 15000);
+  for (const bot of bots(room)) {
+    later(room, 1200 + Math.random() * 5000, () => {
+      if (room.status !== 'playing' || room.match !== m || m.round !== rs || rs.stage !== 'vote' || rs.votes[bot.id]) return;
+      const targets = activePlayers(room).filter((x) => x.id !== bot.id && !x.isSpectator);
+      const t = targets[Math.floor(Math.random() * targets.length)];
+      if (t) handleSubmission(room, bot, t.id, true);
+    });
+  }
+  broadcast(room);
+}
+
+function advanceSantaGiftStage(room: Room) {
+  const m = room.match; const rs = m.round;
+  if (!m || !rs || rs.mode !== 'santa-sack' || rs.stage !== 'main' || rs.ended) return;
+  if (m.roundIndex !== m.questions.length - 1) return;
+  rs.stage = 'gift';
+  m.phaseEndsAt = now() + 12000;
+  scheduleStageEnd(room, 12000);
+  for (const bot of bots(room)) {
+    later(room, 1500 + Math.random() * 5000, () => {
+      if (room.status !== 'playing' || room.match !== m || m.round !== rs || rs.stage !== 'gift' || rs.giftPicks[bot.id]) return;
+      const targets = activePlayers(room).filter((x) => x.id !== bot.id && !x.isSpectator);
+      const t = targets[Math.floor(Math.random() * targets.length)];
+      if (t) handleSubmission(room, bot, { action: 'give', targetId: t.id }, true);
+    });
+  }
+  broadcast(room);
+}
+
 function applyPoints(room: Room, pid: string, basePoints: number, rs: any) {
   const p = room.players.get(pid);
   if (!p) return 0;
@@ -760,6 +938,57 @@ function scoreRound(room: Room) {
       }
       break;
     }
+    case 'fake-friend': {
+      const fakeId = rs.fakeId;
+      const votes: Record<string, string> = {};
+      for (const [vid, v] of Object.entries(rs.votes || {})) votes[vid] = (v as any).targetId;
+      const voteCounts: Record<string, number> = {};
+      for (const t of Object.values(votes)) voteCounts[t] = (voteCounts[t] || 0) + 1;
+      const topVoted = Object.entries(voteCounts).sort((a, b) => b[1] - a[1])[0];
+      const fakeCaught = !!topVoted && topVoted[0] === fakeId;
+      const normCounts = new Map<string, number>();
+      for (const p of actives) {
+        if (p.id === fakeId) continue;
+        const raw = String(rs.submissions[p.id]?.value ?? '');
+        if (raw.trim()) normCounts.set(normalizeAnswer(raw), (normCounts.get(normalizeAnswer(raw)) || 0) + 1);
+      }
+      const majority = [...normCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+      for (const p of actives) {
+        const raw = String(rs.submissions[p.id]?.value ?? '');
+        const correctAns = raw.trim() !== '' && normalizeAnswer(raw) === normalizeAnswer(q.answer!);
+        const isFake = p.id === fakeId;
+        let base = 0; let fooled = 0;
+        if (!isFake) {
+          base = correctAns ? 80 : 0;
+          if (votes[p.id] === fakeId) base += 100;
+        } else {
+          if (correctAns) base += 80;
+          else if (majority && normalizeAnswer(raw) === majority) base += 40;
+          for (const [vid, t] of Object.entries(votes)) { if (vid !== fakeId && t !== fakeId) fooled += 1; }
+          base += Math.min(3, fooled) * 20;
+          if (!fakeCaught) base += 100;
+        }
+        const pts = applyPoints(room, p.id, base, rs);
+        if (correctAns) p.stats.correct += 1;
+        p.stats.answers += raw.trim() ? 1 : 0;
+        commit({ playerId: p.id, answer: raw || '(no answer)', correct: correctAns, points: pts, basePoints: base, fakeRole: isFake ? 'fake' : 'real', votedFor: votes[p.id] || null, voteCount: voteCounts[p.id] || 0, fooled, elapsedMs: elapsedOf(p.id) });
+      }
+      break;
+    }
+    case 'santa-sack': {
+      for (const p of actives) {
+        const raw = String(rs.submissions[p.id]?.value ?? '');
+        let correctAns = false;
+        if (q.subtype === 'carol') correctAns = raw.trim() !== '' && !!matchAccepted(raw, q.accepted!);
+        else correctAns = raw.trim() !== '' && normalizeAnswer(raw) === normalizeAnswer(q.answer!);
+        const base = correctAns ? 100 : 0;
+        const pts = applyPoints(room, p.id, base, rs);
+        if (correctAns) p.stats.correct += 1;
+        p.stats.answers += raw.trim() ? 1 : 0;
+        commit({ playerId: p.id, answer: raw || '(no answer)', correct: correctAns, points: pts, basePoints: base, elapsedMs: elapsedOf(p.id) });
+      }
+      break;
+    }
     case 'speed': {
       for (const p of actives) {
         const st = rs.speedState[p.id] || { correct: 0, wrong: 0, score: 0 };
@@ -795,6 +1024,101 @@ function scoreRound(room: Room) {
     }
   }
 
+  // ---- excitement systems: hot streak, steal, wager, santa gifts ----
+  let revealSteal: any = null;
+  {
+    const byId = new Map(entries.map((e: any) => [e.playerId, e]));
+    const adjust = (pid: string, delta: number) => {
+      const p = room.players.get(pid); const e = byId.get(pid);
+      if (!p || p.isSpectator || p.eliminated) return;
+      const before = p.score;
+      p.score = Math.max(0, p.score + delta);
+      const applied = p.score - before;
+      if (e) { e.points += applied; e.basePoints = (e.basePoints || 0) + applied; }
+      rs.lastDelta[pid] = (rs.lastDelta[pid] || 0) + applied;
+    };
+    const HOT_MODES = ['brain-bridge', 'survival', 'odd-one', 'higher-lower', 'two-truths'];
+    if (HOT_MODES.includes(q.mode)) {
+      for (const e of entries) {
+        const p = room.players.get(e.playerId);
+        if (!p || p.isSpectator || p.eliminated) continue;
+        p.stats.streak = p.stats.streak || 0;
+        if (e.correct) {
+          p.stats.streak += 1;
+          p.stats.bestStreak = Math.max(p.stats.bestStreak || 0, p.stats.streak);
+          if (p.stats.streak >= 3) {
+            p.stats.hotStreak = true;
+            if (m.kind !== 'survival') { e.hotBonus = 25; adjust(p.id, 25); toastTo(room, p, '\uD83D\uDD25 Hot streak! +25', 'power'); }
+          }
+        } else { p.stats.streak = 0; p.stats.hotStreak = false; }
+      }
+    }
+    if (room.settings.stealEnabled && m.stealBet && m.roundIndex === m.questions.length - 2) {
+      const { bettorId, targetId } = m.stealBet;
+      const bPts = byId.get(bettorId)?.points ?? 0;
+      const tPts = byId.get(targetId)?.points ?? 0;
+      const won = bPts > tPts;
+      if (won) { adjust(bettorId, 50); adjust(targetId, -50); } else adjust(bettorId, -25);
+      revealSteal = { bettorId, targetId, won, bettorPoints: bPts, targetPoints: tPts };
+      m.stealBet = null;
+    }
+    if (room.settings.wagersEnabled && m.roundIndex === m.questions.length - 1 && m.wagers) {
+      for (const [pid, stakeRaw] of Object.entries(m.wagers)) {
+        const e = byId.get(pid); if (!e) continue;
+        const stake = Math.max(0, Math.floor(Number(stakeRaw) || 0));
+        if (!stake) continue;
+        const delta = e.correct ? stake : -stake;
+        e.wagerStake = stake; e.wagerDelta = delta;
+        adjust(pid, delta);
+      }
+    }
+    if (q.mode === 'santa-sack') {
+      const isFinal = m.roundIndex === m.questions.length - 1;
+      for (const e of entries) {
+        const p = room.players.get(e.playerId); if (!p) continue;
+        if (!isFinal) {
+          if (!e.correct) { e.gift = 'coal'; continue; }
+          const roll = Math.random();
+          if (roll < 0.5) {
+            e.gift = 'double'; e.giftPoints = 100;
+            adjust(p.id, 100);
+            toastTo(room, p, '\uD83C\uDF81 Santa gift: +100 bonus points!', 'power');
+          } else if (roll < 0.8) {
+            const rivals = actives.filter((x) => x.id !== p.id && !x.isBot);
+            const pool2 = rivals.length ? rivals : actives.filter((x) => x.id !== p.id);
+            const rival = pool2.length ? pool2[Math.floor(Math.random() * pool2.length)] : null;
+            e.gift = 'freeze'; e.giftTo = rival?.id ?? null;
+            if (rival) {
+              rival.frozenUntil = now() + 3000;
+              toastTo(room, rival, '\u2744 Santa froze you solid for 3s!', 'bad');
+              toastTo(room, p, `\uD83C\uDF81 You froze ${rival.name} for 3s!`, 'power');
+            }
+          } else {
+            e.gift = 'coal';
+            toastTo(room, p, '\uD83C\uDF81 A lump of coal. Better luck next round!', 'info');
+          }
+        } else {
+          const pickRec = rs.giftPicks?.[p.id];
+          if (e.correct && pickRec) {
+            const target = room.players.get(pickRec.targetId);
+            if (target && target.id !== p.id) {
+              if (pickRec.action === 'give') {
+                const amount = e.points * 2;
+                e.gift = 'give'; e.giftTo = target.id; e.giftPoints = amount;
+                adjust(target.id, amount);
+              } else {
+                const tEntry = byId.get(target.id);
+                const amount = tEntry?.points ?? 0;
+                e.gift = 'steal'; e.giftTo = target.id; e.giftPoints = amount;
+                adjust(target.id, -amount); adjust(p.id, amount);
+              }
+            }
+          } else if (pickRec) e.gift = 'none';
+        }
+      }
+    }
+  }
+
   // earn power-ups for strong rounds (>=80)
   if (room.settings.powerupsEnabled) {
     const kinds = ['double', 'hint', 'extra-time', 'shield', 'second-chance', 'swap'];
@@ -818,6 +1142,16 @@ function scoreRound(room: Room) {
   if (q.mode === 'bluff') reveal.placards = rs.placards.map((pl: any) => ({ id: pl.id, text: pl.text, authorId: pl.authorId, isCorrect: pl.isCorrect }));
   if (q.mode === 'who-knows') reveal.featuredAnswer = rs.featuredAnswer ? String(rs.featuredAnswer.value ?? '') : '';
   if (q.mode === 'chain') reveal.chainFinal = rs.chain;
+  if (revealSteal) reveal.steal = revealSteal;
+  if (q.mode === 'fake-friend') {
+    reveal.fakeId = rs.fakeId;
+    reveal.votes = {};
+    for (const [vid, v] of Object.entries(rs.votes || {})) reveal.votes[vid] = (v as any).targetId;
+    const vc2: Record<string, number> = {};
+    for (const t of Object.values(reveal.votes)) vc2[t as string] = (vc2[t as string] || 0) + 1;
+    const top2 = Object.entries(vc2).sort((a, b) => b[1] - a[1])[0];
+    reveal.fakeCaught = !!top2 && top2[0] === rs.fakeId;
+  }
   if (q.mode === 'odd-mind') {
     reveal.groups = {};
     for (const e of entries) if (e.canonical) reveal.groups[canonicalize(e.canonical)] = (reveal.groups[canonicalize(e.canonical)] || 0) + 1;
@@ -830,6 +1164,7 @@ function scoreRound(room: Room) {
     truth: reveal.truth, truthUnit: reveal.truthUnit, isYear: reveal.isYear,
     correctOrder: reveal.correctOrder, featuredAnswer: reveal.featuredAnswer,
     chainFinal: reveal.chainFinal,
+    steal: reveal.steal, fakeId: reveal.fakeId, votes: reveal.votes, fakeCaught: reveal.fakeCaught,
     entries: entries.map((e) => ({
       playerId: e.playerId, name: e.name, characterId: e.characterId, isBot: e.isBot,
       answer: e.answer, correct: e.correct, points: e.points, basePoints: e.basePoints,
@@ -837,6 +1172,8 @@ function scoreRound(room: Room) {
       cells: e.cells, words: e.words, attempts: e.attempts, practice: e.practice,
       featured: e.featured, bluffText: e.bluffText, pickedId: e.pickedId, foolingBonus: e.foolingBonus,
       positionsCorrect: e.positionsCorrect, elapsedMs: e.elapsedMs, speedCorrect: e.speedCorrect,
+      gift: e.gift, giftPoints: e.giftPoints, giftTo: e.giftTo, hotBonus: e.hotBonus,
+      wagerStake: e.wagerStake, wagerDelta: e.wagerDelta, fakeRole: e.fakeRole, votedFor: e.votedFor, fooled: e.fooled,
     })),
   });
 }
@@ -853,6 +1190,8 @@ function correctDisplay(q: Question): string {
     case 'who-knows': return 'Match the featured player';
     case 'timeline': return q.events!.map((e) => `${e.year} · ${e.event}`).join(' → ');
     case 'higher-lower': return q.pair ? `${q.pair.aValue} ${q.pair.unit} vs ${q.pair.bValue} ${q.pair.unit} — ${q.answer}` : '';
+    case 'fake-friend': return q.answer || '';
+    case 'santa-sack': return q.subtype === 'carol' ? `\u201C${q.answer}\u201D` : (q.answer || '');
     default: return q.answer || '';
   }
 }
@@ -871,7 +1210,7 @@ function endRound(room: Room) {
   m.phase = 'reveal';
   m.phaseEndsAt = now() + 7000;
   broadcast(room);
-  const revealMs = rs.mode === 'chain' || rs.mode === 'bluff' ? 9000 : 7000;
+  const revealMs = rs.mode === 'chain' || rs.mode === 'bluff' || rs.mode === 'fake-friend' || rs.mode === 'santa-sack' ? 9000 : 7000;
   later(room, revealMs, () => {
     if (room.status !== 'playing') return;
     m.phase = 'leaderboard';
@@ -907,6 +1246,40 @@ function advanceAfterLeaderboard(room: Room) {
   startRound(room);
 }
 
+function computeAwards(room: Room): any[] {
+  const m = room.match;
+  const awards: any[] = [];
+  const nameOf = (pid: string) => room.players.get(pid)?.name || 'Someone';
+  let fastestWrong: any = null; let slowestCorrect: any = null;
+  const copyCount = new Map<string, number>();
+  for (const h of m.history || []) {
+    const seen = new Map<string, string>();
+    for (const e of h.entries || []) {
+      if (!e.correct && e.elapsedMs && e.elapsedMs > 0 && (!fastestWrong || e.elapsedMs < fastestWrong.elapsedMs)) fastestWrong = e;
+      if (e.correct && e.elapsedMs && (!slowestCorrect || e.elapsedMs > slowestCorrect.elapsedMs)) slowestCorrect = e;
+      if (e.canonical) {
+        const key = String(e.canonical).toLowerCase();
+        if (seen.has(key) && seen.get(key) !== e.playerId) copyCount.set(e.playerId, (copyCount.get(e.playerId) || 0) + 1);
+        seen.set(key, e.playerId);
+      }
+    }
+  }
+  const push = (title: string, playerId: string | null, text: string) => { if (playerId) awards.push({ title, playerId, name: nameOf(playerId), text }); };
+  if (fastestWrong) push('Confidently Wrong', fastestWrong.playerId, `Wrong in ${(fastestWrong.elapsedMs / 1000).toFixed(1)}s flat. Zero hesitation.`);
+  if (slowestCorrect) push('Last-Minute Larry', slowestCorrect.playerId, `Nailed it with ${(slowestCorrect.elapsedMs / 1000).toFixed(0)}s of pure suspense.`);
+  let copycat: [string, number] | null = null;
+  for (const [pid, n] of copyCount) if (!copycat || n > copycat[1]) copycat = [pid, n];
+  if (copycat && copycat[1] >= 1) push('Copycat', copycat[0], `Matched someone else\u2019s answer ${copycat[1]}\u00D7. Great minds... sure.`);
+  const humans = [...room.players.values()].filter((x) => !x.isBot && !x.isSpectator);
+  if (humans.length >= 2) {
+    const quiet = [...humans].sort((a, b) => (a.stats.answers || 0) - (b.stats.answers || 0))[0];
+    push('Certified Ghost', quiet.id, `Only ${quiet.stats.answers || 0} answers all match. Spooky.`);
+    const hot = [...humans].sort((a, b) => (b.stats.bestStreak || 0) - (a.stats.bestStreak || 0))[0];
+    if ((hot.stats.bestStreak || 0) >= 3) push('Hot Hand', hot.id, `${hot.stats.bestStreak} correct in a row. On fire!`);
+  }
+  return awards;
+}
+
 function finishMatch(room: Room) {
   const m = room.match;
   room.status = 'finished';
@@ -923,6 +1296,7 @@ function finishMatch(room: Room) {
     kind: m.kind, mode: room.settings.mode, roundsPlayed: m.history.length,
     daily: room.settings.daily, practiceBots: bots(room).length > 0,
     history: m.history,
+    awards: computeAwards(room),
   };
   m.phase = 'leaderboard';
   broadcast(room);
@@ -978,6 +1352,12 @@ function botGuessFor(room: Room, m: any, p: Player, q: Question, rs: any): any {
       if (!st || st.done) return null;
       return rng() < 0.7 ? st.current.answer : pick(st.current.options.filter((o: string) => o !== st.current.answer));
     }
+    case 'fake-friend':
+      return rng() < 0.65 ? q.answer! : pick((q.options || []).filter((o: string) => o !== q.answer));
+    case 'santa-sack': {
+      if (q.subtype === 'carol') return rng() < 0.55 ? q.answer! : pick(['Jingle Bells', 'Silent Night']);
+      return rng() < 0.6 ? q.answer! : pick((q.options || []).filter((o: string) => o !== q.answer));
+    }
     default: // MCQ family
       return rng() < skill ? q.answer! : pick((q.options || q.statements || []).filter((o: string) => o !== q.answer));
   }
@@ -1026,6 +1406,7 @@ function handleSubmission(room: Room, player: Player, rawAnswer: any, isBot = fa
   if (!m || room.status !== 'playing' || m.phase !== 'question') return { ok: false, error: 'Round is not accepting answers.' };
   const rs = m.round; const q: Question = m.question;
   if (player.isSpectator) return { ok: false, error: 'Spectators watch this round.' };
+  if (((player as any).frozenUntil || 0) > now()) return { ok: false, error: 'Frozen solid by Santa! \u2744' };
   const at = now();
 
   const already = (key: string) => !!rs[key]?.[player.id];
@@ -1051,7 +1432,7 @@ function handleSubmission(room: Room, player: Player, rawAnswer: any, isBot = fa
     }
     case 'pixel': {
       if (rs.pixelFound[player.id]) return { ok: false, error: 'You already found it!' };
-      if ((rs.pixelAttempts[player.id] ?? 0) >= 5) return { ok: false, error: 'Out of guesses.' };
+      if ((rs.pixelAttempts[player.id] ?? 0) >= 4) return { ok: false, error: 'Out of guesses.' };
       const text = cleanText(rawAnswer, 60);
       rs.pixelGuesses ||= {};
       (rs.pixelGuesses[player.id] ||= []);
@@ -1066,7 +1447,7 @@ function handleSubmission(room: Room, player: Player, rawAnswer: any, isBot = fa
         maybeFinishStageEarly(room);
         return { ok: true };
       }
-      toastTo(room, player, `Not ${text ? `“${text}”` : 'that'} — ${Math.max(0, 5 - rs.pixelAttempts[player.id])} guesses left.`, 'bad');
+      toastTo(room, player, `Not ${text ? `“${text}”` : 'that'} — ${Math.max(0, 4 - rs.pixelAttempts[player.id])} guesses left.`, 'bad');
       broadcast(room);
       return { ok: true };
     }
@@ -1137,6 +1518,39 @@ function handleSubmission(room: Room, player: Player, rawAnswer: any, isBot = fa
         return { ok: false, error: 'Order every ticket exactly once.' };
       }
       lockGeneric(order);
+      break;
+    }
+    case 'fake-friend': {
+      if (rs.stage === 'vote') {
+        if (already('votes')) return { ok: false, error: 'Vote locked.' };
+        const targetId = String(rawAnswer ?? '');
+        const target = room.players.get(targetId);
+        if (!target || target.id === player.id || target.isSpectator) return { ok: false, error: 'Vote for another player.' };
+        rs.votes[player.id] = { targetId, at };
+        if (!isBot) toastTo(room, player, 'Vote cast.', 'good');
+        broadcast(room);
+        maybeFinishStageEarly(room);
+        return { ok: true };
+      }
+      if (already('submissions')) return { ok: false, error: 'Answer locked.' };
+      lockGeneric(typeof rawAnswer === 'object' ? cleanText(rawAnswer?.value ?? '', 120) : cleanText(rawAnswer, 120));
+      break;
+    }
+    case 'santa-sack': {
+      if (rs.stage === 'gift') {
+        if (already('giftPicks')) return { ok: false, error: 'Gift choice locked.' };
+        const action = rawAnswer && typeof rawAnswer === 'object' ? String(rawAnswer.action || '') : '';
+        const targetId = rawAnswer && typeof rawAnswer === 'object' ? String(rawAnswer.targetId || '') : '';
+        if (action !== 'give' && action !== 'steal') return { ok: false, error: 'Pick GIVE or STEAL.' };
+        const target = room.players.get(targetId);
+        if (!target || target.id === player.id || target.isSpectator) return { ok: false, error: 'Pick another player.' };
+        rs.giftPicks[player.id] = { action, targetId, at };
+        broadcast(room);
+        maybeFinishStageEarly(room);
+        return { ok: true };
+      }
+      if (already('submissions')) return { ok: false, error: 'Answer locked.' };
+      lockGeneric(typeof rawAnswer === 'object' ? cleanText(rawAnswer?.value ?? '', 120) : cleanText(rawAnswer, 120));
       break;
     }
     default: {
@@ -1269,6 +1683,7 @@ function attachSocket(room: Room, player: Player, socket: any) {
     if (old) { old.emit('room:toast', { text: 'You reconnected in another tab/window — this session ended.', kind: 'bad' }); old.disconnect(true); }
   }
   if (player.graceTimer) { clearTimeout(player.graceTimer); player.graceTimer = null; }
+  if (room.emptyTimer) { clearTimeout(room.emptyTimer); room.emptyTimer = null; }
   player.socketId = socket.id;
   player.connected = true;
   socket.join(room.code);
@@ -1291,8 +1706,17 @@ function addPracticeBots(room: Room, count: number) {
 
 // ---------------------------------------------------------------- socket API
 io.on('connection', (socket) => {
-  socket.on('createRoom', (data: any, ack?: (r: any) => void) => {
-    const reply = ack || (() => {});
+  // Crash-guard: a malformed message must never take the server down.
+  const origOn = socket.on.bind(socket);
+  (socket as any).on = (event: string, fn: any) => origOn(event, (...args: any[]) => {
+    try { return fn(...args); }
+    catch (e) {
+      console.error('[socket]', event, e);
+      const ackFn = args[args.length - 1];
+      if (typeof ackFn === 'function') { try { ackFn({ ok: false, error: 'Server error.' }); } catch { /* noop */ } }
+    }
+  });
+  const createRoomFor = (sock: any, data: any, reply: (r: any) => void) => {
     try {
       const settings = defaultSettings(data?.settings || {});
       const room: Room = {
@@ -1305,14 +1729,15 @@ io.on('connection', (socket) => {
       room.hostId = player.id;
       room.players.set(player.id, player);
       rooms.set(room.code, room);
-      attachSocket(room, player, socket);
+      attachSocket(room, player, sock);
       if (settings.practiceBots > 0 && settings.botsEnabled) addPracticeBots(room, settings.practiceBots);
-      // room expiry (2h) — deliberately NOT tracked in room.timers, so
-      // host phase-skips (which clear match timers) can't cancel expiry.
-      setTimeout(() => { clearRoomTimers(room); rooms.delete(room.code); }, 2 * 60 * 60 * 1000);
       broadcast(room);
-      reply({ ok: true, code: room.code, playerId: player.id, token: player.token });
+      reply({ ok: true, code: room.code, playerId: player.id, token: player.token, matched: false });
     } catch (e) { console.error(e); reply({ ok: false, error: 'Could not create room.' }); }
+  };
+
+  socket.on('createRoom', (data: any, ack?: (r: any) => void) => {
+    createRoomFor(socket, data || {}, ack || (() => {}));
   });
 
   socket.on('joinRoom', (data: any, ack?: (r: any) => void) => {
@@ -1320,25 +1745,24 @@ io.on('connection', (socket) => {
     const code = String(data?.code || '').toUpperCase().trim();
     const room = rooms.get(code);
     if (!room) return reply({ ok: false, error: `Room ${code || '?'} not found. Check the code and try again.` });
+    // Returning players (valid id+token) resume BEFORE lock/password/limit checks.
+    if (data?.playerId && data?.token) {
+      const existing = room.players.get(data.playerId);
+      if (existing && existing.token === data.token) {
+        attachSocket(room, existing, socket);
+        return reply({ ok: true, code: room.code, playerId: existing.id, token: existing.token, resumed: true });
+      }
+    }
     const s = room.settings;
     if (s.locked) return reply({ ok: false, error: 'This room is locked by the host.' });
     if (s.passwordHash && sha(String(data?.password || '')) !== s.passwordHash) return reply({ ok: false, error: 'Wrong room password.' });
     const humanPlayers = [...room.players.values()].filter((p) => !p.isBot);
-    if (!data?.asSpectator && humanPlayers.length >= s.maxPlayers && !humanPlayers.some((p) => p.token === data?.token)) {
+    if (!data?.asSpectator && humanPlayers.length >= s.maxPlayers) {
       return reply({ ok: false, error: 'Room is full (max players reached). Join as a spectator instead.' });
     }
     if (data?.asSpectator && !s.spectatorsAllowed) return reply({ ok: false, error: 'Spectators are off in this room.' });
     if (room.status === 'playing' && !data?.asSpectator && !s.allowLateJoin) {
       return reply({ ok: false, error: 'Match in progress and late joining is off. Watch as a spectator!' });
-    }
-    // resume?
-    if (data?.playerId && data?.token) {
-      const existing = room.players.get(data.playerId);
-      if (existing && existing.token === data.token) {
-        if (!existing.isSpectator && room.status === 'playing') existing.isSpectator = false;
-        attachSocket(room, existing, socket);
-        return reply({ ok: true, code: room.code, playerId: existing.id, token: existing.token, resumed: true });
-      }
     }
     const player = makePlayer(data || {});
     if (room.status === 'playing' && !data?.asSpectator && s.allowLateJoin) {
@@ -1355,19 +1779,34 @@ io.on('connection', (socket) => {
   socket.on('quickMatch', (data: any, ack?: (r: any) => void) => {
     const reply = ack || (() => {});
     const room = [...rooms.values()].find((r) =>
-      r.status === 'lobby' && !r.settings.locked && !r.settings.hasPassword && !r.settings.daily
+      r.status === 'lobby' && r.settings.publicRoom && !r.settings.locked && !r.settings.hasPassword && !r.settings.daily
+      && bots(r).length === 0
       && [...r.players.values()].filter((p) => !p.isBot && !p.isSpectator).length < r.settings.maxPlayers
       && [...r.players.values()].some((p) => p.connected));
     if (room) {
-      socket.emit('joinRoom'); // noop guard
+      if (data?.playerId && data?.token) {
+        const ex = room.players.get(data.playerId);
+        if (ex && ex.token === data.token) {
+          attachSocket(room, ex, socket);
+          return reply({ ok: true, code: room.code, playerId: ex.id, token: ex.token, matched: true, resumed: true });
+        }
+      }
       const player = makePlayer(data || {});
       room.players.set(player.id, player);
       attachSocket(room, player, socket);
       toastAll(room, `${player.name} joined via Quick Match.`, 'good');
       return reply({ ok: true, code: room.code, playerId: player.id, token: player.token, matched: true });
     }
-    // create a fresh public room and wait for an opponent
-    socket.emit('createRoom', { ...data, settings: { ...(data?.settings || {}), mode: 'mind-wars', rounds: 5 } }, reply);
+    // No public room waiting — create one (public) and wait for an opponent.
+    createRoomFor(socket, {
+      ...(data || {}),
+      settings: {
+        ...(data?.settings || {}),
+        mode: data?.settings?.mode || 'mind-wars',
+        rounds: data?.settings?.rounds ?? 5,
+        publicRoom: true,
+      },
+    }, reply);
   });
 
   socket.on('resume', (data: any, ack?: (r: any) => void) => {
@@ -1481,6 +1920,47 @@ io.on('connection', (socket) => {
     ack?.(res);
   });
 
+  socket.on('stealBet', (data: any, ack?: (r: any) => void) => {
+    const reply = ack || (() => {});
+    const { room, player } = inRoom();
+    if (!room || !player) return reply({ ok: false, error: 'Not in a room.' });
+    const m = room.match;
+    if (!m || room.status !== 'playing' || m.phase !== 'question' || !room.settings.stealEnabled) return reply({ ok: false, error: 'Steal is not open right now.' });
+    const total = m.questions.length;
+    if (total < 3 || m.roundIndex !== total - 2) return reply({ ok: false, error: 'Steal opens in the round before the finale.' });
+    m.stealUsed = m.stealUsed || {};
+    if (m.stealUsed[player.id]) return reply({ ok: false, error: 'Steal already used this match.' });
+    if (m.stealBet) return reply({ ok: false, error: 'A steal bet is already on the table.' });
+    const act = activePlayers(room).filter((x) => !x.eliminated).sort((a, b) => b.score - a.score);
+    const leader = act[0]; const last = act[act.length - 1];
+    if (!leader || !last || leader.id === last.id || player.id !== last.id || act[act.length - 2]?.score === last.score) {
+      return reply({ ok: false, error: 'Only the last-place player can steal.' });
+    }
+    m.stealBet = { bettorId: player.id, targetId: leader.id };
+    m.stealUsed[player.id] = true;
+    toastAll(room, `${player.name} dares to STEAL from ${leader.name}!`, 'power');
+    broadcast(room);
+    reply({ ok: true });
+  });
+
+  socket.on('placeWager', (data: any, ack?: (r: any) => void) => {
+    const reply = ack || (() => {});
+    const { room, player } = inRoom();
+    if (!room || !player) return reply({ ok: false, error: 'Not in a room.' });
+    const m = room.match;
+    if (!m || room.status !== 'playing' || m.phase !== 'question' || !room.settings.wagersEnabled) return reply({ ok: false, error: 'Wagers are not open right now.' });
+    const total = m.questions.length;
+    if (total < 3 || m.roundIndex !== total - 2) return reply({ ok: false, error: 'Wagers open in the round before the finale.' });
+    const maxStake = Math.floor(player.score / 2);
+    const amount = clamp(Math.floor(Number(data?.amount) || 0), 0, maxStake);
+    if (amount <= 0) return reply({ ok: false, error: 'Nothing to wager yet — earn points first.' });
+    m.wagers = m.wagers || {};
+    m.wagers[player.id] = amount;
+    toastTo(room, player, `Wager placed: ${amount} pts on the finale.`, 'power');
+    broadcast(room);
+    reply({ ok: true, stake: amount, maxStake });
+  });
+
   socket.on('powerup', (data: any, ack?: (r: any) => void) => {
     const { room, player } = inRoom();
     if (!room || !player) return ack?.({ ok: false, error: 'Not in a room.' });
@@ -1575,11 +2055,58 @@ io.on('connection', (socket) => {
 // ---------------------------------------------------------------- HTTP API
 app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'offbeat', time: now() }));
 
+// Challenge Link — async score chase: same seed = same questions for everyone.
+const challengeScores = new Map<string, { name: string; score: number; at: number }[]>();
+app.post('/api/challenge/score', (req: any, res: any) => {
+  try {
+    const seed = String(req.body?.seed || '').slice(0, 40);
+    const name = cleanText(req.body?.name, 24) || 'Player';
+    const score = Math.floor(Number(req.body?.score));
+    if (seed.length < 4 || !isFinite(score) || score < 0 || score > 100000) return res.json({ ok: false, error: 'Bad challenge score.' });
+    const list = challengeScores.get(seed) || [];
+    list.push({ name, score, at: now() });
+    list.sort((a, b) => b.score - a.score);
+    challengeScores.set(seed, list.slice(0, 50));
+    res.json({ ok: true, seed, rank: list.findIndex((e) => e.score === score && e.name === name) + 1, scores: list.slice(0, 10) });
+  } catch { res.json({ ok: false, error: 'Could not save that score.' }); }
+});
+app.get('/api/challenge/scores', (req, res) => {
+  const seed = String(req.query.seed || '').slice(0, 40);
+  const list = challengeScores.get(seed) || [];
+  res.json({ ok: true, seed, scores: list.slice(0, 10), best: list[0] || null });
+});
+
+// Today's Odd Question — live, honest counts from this server instance only.
+const oddAnswers = new Map<string, Map<string, { display: string; count: number }>>();
+app.get('/api/odd-question', (req, res) => {
+  const date = String(req.query.date || '').slice(0, 10);
+  const m = oddAnswers.get(date);
+  const counts: Record<string, number> = {};
+  let total = 0;
+  if (m) for (const v of m.values()) { counts[v.display] = v.count; total += v.count; }
+  res.json({ ok: true, date, total, counts });
+});
+app.post('/api/odd-question', (req: any, res: any) => {
+  try {
+    const date = String(req.body?.date || '').slice(0, 10);
+    const answer = String(req.body?.answer || '').replace(/[<>&"']/g, '').trim().slice(0, 30);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !answer) return res.json({ ok: false, error: 'Bad date or empty answer.' });
+    if (!oddAnswers.has(date)) oddAnswers.set(date, new Map());
+    const m = oddAnswers.get(date)!;
+    const key = answer.toLowerCase();
+    const cur = m.get(key) || { display: answer, count: 0 };
+    cur.count += 1;
+    m.set(key, cur);
+    const total = [...m.values()].reduce((sum, v) => sum + v.count, 0);
+    res.json({ ok: true, date, answer: cur.display, yourCount: cur.count, total });
+  } catch { res.json({ ok: false, error: 'Could not save that answer.' }); }
+});
+
 app.get('/api/stats', (_req, res) => {
   const playersOnline = [...rooms.values()].reduce((s, r) => s + [...r.players.values()].filter((p) => p.connected).length, 0);
   res.json({
     ok: true, activeRooms: rooms.size, playersOnline, gamesPlayed,
-    rooms: [...rooms.values()].filter((r) => r.status !== 'finished').slice(0, 20).map((r) => ({
+    rooms: [...rooms.values()].filter((r) => r.status === 'lobby' && r.settings.publicRoom).slice(0, 20).map((r) => ({
       code: r.code, status: r.status, mode: r.settings.mode,
       players: [...r.players.values()].filter((p) => !p.isSpectator).length,
       spectators: [...r.players.values()].filter((p) => p.isSpectator).length,
@@ -1596,6 +2123,47 @@ app.get('/api/daily', (_req, res) => {
     questionsCount: 7,
     note: 'Create a room with { daily: true } — the server builds the same 7 questions for everyone today.',
   });
+});
+
+function adminGate(req: any, res: any): boolean {
+  if (ADMIN_TOKEN && req.header('x-admin-token') !== ADMIN_TOKEN) {
+    res.status(401).json({ ok: false, error: 'Admin token required (set ADMIN_TOKEN and send x-admin-token).' });
+    return false;
+  }
+  return true;
+}
+
+app.get('/api/admin/imports', (req, res) => {
+  if (!adminGate(req, res)) return;
+  res.json({ ok: true, count: importedQuestions.length, items: importedQuestions.slice(0, 30) });
+});
+
+app.post('/api/admin/imports', (req: any, res: any) => {
+  if (!adminGate(req, res)) return;
+  try {
+    const rows = Array.isArray(req.body?.questions) ? req.body.questions : [];
+    const keyOf = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const existing = new Set(importedQuestions.map((q) => keyOf(q.prompt)));
+    const errors: { row: number; error: string }[] = [];
+    let added = 0; let duplicates = 0;
+    rows.slice(0, 2000).forEach((rawRow: any, idx: number) => {
+      const rowNo = idx + 2; // CSV row numbers (header is row 1)
+      const prompt = cleanText(rawRow?.prompt, 220);
+      const answer = cleanText(rawRow?.answer, 80);
+      if (prompt.length < 4) { errors.push({ row: rowNo, error: 'Prompt too short (min 4 chars).' }); return; }
+      if (!answer) { errors.push({ row: rowNo, error: 'Missing answer.' }); return; }
+      const distractors = (Array.isArray(rawRow?.distractors) ? rawRow.distractors : [])
+        .map((d: any) => cleanText(d, 80)).filter((d: string) => d && d !== answer).slice(0, 3);
+      const key = keyOf(prompt);
+      if (existing.has(key)) { duplicates += 1; return; }
+      existing.add(key);
+      const difficulty = Math.min(3, Math.max(1, Math.round(Number(rawRow?.difficulty) || 2)));
+      importedQuestions.push({ prompt, answer, distractors, category: cleanText(rawRow?.category, 40) || 'Imported', difficulty });
+      added += 1;
+    });
+    persistImports();
+    res.json({ ok: true, added, duplicates, errors, total: importedQuestions.length });
+  } catch (e) { console.error('[imports]', e); res.json({ ok: false, error: 'Import failed on the server.' }); }
 });
 
 app.get('/api/admin/stats', (req, res) => {

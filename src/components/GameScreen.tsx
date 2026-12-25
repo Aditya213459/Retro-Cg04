@@ -13,6 +13,9 @@ interface Props {
   onAdvance: () => void;
   onLeave: () => void;
   notify: (text: string, kind?: string) => void;
+  nowFn?: () => number;
+  onStealBet?: () => Promise<any>;
+  onWager?: (amount: number) => Promise<any>;
 }
 
 const PW = [
@@ -24,14 +27,15 @@ const PW = [
   { kind: 'swap', label: 'Swap', icon: '⇄' },
 ];
 
-function useCountdown(endsAt: number, durationMs: number) {
+function useCountdown(endsAt: number, durationMs: number, nowFn?: () => number) {
   const [left, setLeft] = useState(durationMs);
   useEffect(() => {
-    const tick = () => setLeft(Math.max(0, endsAt - Date.now()));
+    const now = nowFn || Date.now;
+    const tick = () => setLeft(Math.max(0, endsAt - now()));
     tick();
     const id = setInterval(tick, 100);
     return () => clearInterval(id);
-  }, [endsAt]);
+  }, [endsAt, nowFn]);
   return left;
 }
 
@@ -210,7 +214,7 @@ function drawShape(ctx: CanvasRenderingContext2D, id: string) {
   }
 }
 
-function PixelCanvas({ shapeId, revealed, endsAt, durationMs }: { shapeId: string; revealed: boolean; endsAt: number; durationMs: number }) {
+function PixelCanvas({ shapeId, revealed, endsAt, durationMs, nowFn }: { shapeId: string; revealed: boolean; endsAt: number; durationMs: number; nowFn?: () => number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const spriteRef = useRef<HTMLCanvasElement | null>(null);
   useEffect(() => {
@@ -222,7 +226,7 @@ function PixelCanvas({ shapeId, revealed, endsAt, durationMs }: { shapeId: strin
     const draw = () => {
       const canvas = ref.current; if (!canvas) return;
       const ctx = canvas.getContext('2d'); if (!ctx) return;
-      const frac = revealed ? 1 : Math.min(1, Math.max(0, 1 - (endsAt - Date.now()) / Math.max(1, durationMs)));
+      const frac = revealed ? 1 : Math.min(1, Math.max(0, 1 - (endsAt - (nowFn ? nowFn() : Date.now())) / Math.max(1, durationMs)));
       const cell = revealed ? 1 : Math.max(2, Math.round(26 - frac * 24));
       const cols = Math.ceil(320 / cell), rows = Math.ceil(240 / cell);
       small.width = cols; small.height = rows;
@@ -235,21 +239,21 @@ function PixelCanvas({ shapeId, revealed, endsAt, durationMs }: { shapeId: strin
     };
     draw();
     if (!revealed) { const id = setInterval(draw, 240); return () => clearInterval(id); }
-  }, [shapeId, revealed, endsAt, durationMs]);
+  }, [shapeId, revealed, endsAt, durationMs, nowFn]);
   return <canvas ref={ref} width={320} height={240} role="img" aria-label={revealed ? 'The revealed picture' : 'A pixelated mystery picture'} />;
 }
 
 /* ---------------- main screen ---------------- */
-export default function GameScreen({ view, humour, onSubmit, onPowerup, onAdvance, onLeave, notify }: Props) {
+export default function GameScreen({ view, humour, onSubmit, onPowerup, onAdvance, onLeave, notify, nowFn, onStealBet, onWager }: Props) {
   const m = view.match;
   const q = m.question;
   const roundKey = `${m.roundIndex}:${q.id}:${q.bluffStage || ''}:${q.stageRole || ''}`;
   const meta = modeMeta(q.mode);
-  const left = useCountdown(m.phaseEndsAt, m.durationMs);
+  const left = useCountdown(m.phaseEndsAt, m.durationMs, nowFn);
   const secs = Math.ceil(left / 1000);
   const lastTick = useRef(0);
   useEffect(() => {
-    if (m.phase === 'question' && secs <= 3 && secs > 0 && lastTick.current !== secs) { lastTick.current = secs; sfx('tick'); buzz(12); }
+    if (m.phase === 'question' && secs <= 5 && secs > 0 && lastTick.current !== secs) { lastTick.current = secs; sfx('tick'); buzz(secs <= 3 ? 18 : 8); }
   }, [secs, m.phase]);
 
   const playersById = useMemo(() => Object.fromEntries(view.players.map((p: any) => [p.id, p])), [view.players]);
@@ -288,10 +292,10 @@ export default function GameScreen({ view, humour, onSubmit, onPowerup, onAdvanc
             else if (q.mode === 'who-knows') mood = 'thinking';
             return (
               <div key={p.id} className={`mini-player ${p.id === view.youId ? 'me' : ''}`}>
-                <Character id={p.characterId} color={p.color} accessory={p.accessory} size={40} mood={mood} />
+                <Character id={p.characterId} color={p.color} accessory={q.mode === 'santa-sack' ? 'santa' : p.accessory} size={40} mood={mood} fire={!!p.hotStreak} />
                 <span>
                   <span className="mp-name">{p.name}{p.isBot ? ' 🤖' : ''}</span><br />
-                  <span className={`mp-status ${answered ? 'done' : 'wait'}`}>{p.eliminated ? 'eliminated' : answered ? '✓ locked in' : 'thinking…'}{m.kind === 'survival' ? ` · ♥${p.lives}` : ''}</span>
+                  <span className={`mp-status ${answered ? 'done' : 'wait'}`}>{p.eliminated ? 'eliminated' : answered ? '✓ locked in' : 'thinking…'}{p.frozen ? ' ❄ frozen' : ''}{p.hotStreak ? ' 🔥 hot' : ''}{m.kind === 'survival' ? ` · ♥${p.lives}` : ''}</span>
                 </span>
                 <span className="mp-score"><RollingNumber value={p.score} /></span>
               </div>
@@ -321,7 +325,7 @@ export default function GameScreen({ view, humour, onSubmit, onPowerup, onAdvanc
               <p className="hand-note" style={{ marginTop: 12 }}>get ready… the clock starts next</p>
             </div>
           ) : (
-            <RoundInner key={roundKey} view={view} humour={humour} onSubmit={onSubmit} onPowerup={onPowerup} notify={notify} />
+            <RoundInner key={roundKey} view={view} humour={humour} onSubmit={onSubmit} onPowerup={onPowerup} notify={notify} nowFn={nowFn} onStealBet={onStealBet} onWager={onWager} />
           )}
 
           <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
@@ -338,7 +342,7 @@ export default function GameScreen({ view, humour, onSubmit, onPowerup, onAdvanc
 }
 
 /* ---------------- one round ---------------- */
-function RoundInner({ view, humour, onSubmit, onPowerup, notify }: Omit<Props, 'onAdvance' | 'onLeave'>) {
+function RoundInner({ view, humour, onSubmit, onPowerup, notify, nowFn, onStealBet, onWager }: Omit<Props, 'onAdvance' | 'onLeave'>) {
   const m = view.match;
   const q = m.question;
   const me = view.players.find((p: any) => p.id === view.youId);
@@ -353,6 +357,8 @@ function RoundInner({ view, humour, onSubmit, onPowerup, notify }: Omit<Props, '
   const [order, setOrder] = useState<string[]>(q.events?.map((e: any) => e.event) || []);
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [whoText, setWhoText] = useState('');
+  const [giftAction, setGiftAction] = useState<'give' | 'steal'>('give');
+  const [wagerAmt, setWagerAmt] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => { inputRef.current?.focus({ preventScroll: true }); }, []);
@@ -397,6 +403,12 @@ function RoundInner({ view, humour, onSubmit, onPowerup, notify }: Omit<Props, '
         {view.settings.powerupsEnabled === false && <span className="chip">power-ups off</span>}
       </div>
       <h2 className="prompt-text">{q.prompt}</h2>
+      {q.mode === 'fake-friend' && duringQuestion && (
+        <div className="role-banner" role="status">
+          {m.myRole === 'fake' ? '👺 You are the SECRET FAKE. Answer like everyone else — blend in!' : '🕵️ One friend is faking it. Answer honestly — then vote them out!'}
+        </div>
+      )}
+      {q.mode === 'santa-sack' && duringQuestion && <div className="role-banner santa-banner" role="status">🎅 Santa mode! Correct answers win mystery gifts. 🎁</div>}
       {q.bridge && duringQuestion && (
         <div className="island-row">
           <div className="island">{q.bridge.a}</div>
@@ -414,11 +426,44 @@ function RoundInner({ view, humour, onSubmit, onPowerup, notify }: Omit<Props, '
     return (
       <div className="stage-card">
         {header}
-        <RevealBody view={view} humour={humour} />
+        <RevealBody view={view} humour={humour} nowFn={nowFn} />
         {powerupsBar}
       </div>
     );
   }
+
+  /* ---------- excitement: steal + wager (round before the finale) ---------- */
+  const excitementBar = duringQuestion && (m.stealInfo || m.wagerInfo) ? (
+    <div className="excite-bar" aria-label="Excitement bets">
+      {m.stealInfo && (
+        m.stealInfo.canBet ? (
+          <button type="button" className="btn btn-vermilion btn-sm" disabled={busy}
+            onClick={async () => { const r = await onStealBet?.(); if (r?.ok) { sfx('power'); buzz(40); notify(`Steal bet placed on ${m.stealInfo.leaderName}!`, 'power'); } else if (r) setErr(r.error || 'Steal failed.'); }}>
+            🔥 STEAL from {m.stealInfo.leaderName}: outscore them this round → +50/−50 (miss = you −25)
+          </button>
+        ) : m.stealInfo.betPlaced ? <span className="chip" style={{ background: 'var(--butter)' }}>🔥 Steal bet is on!</span> : null
+      )}
+      {m.wagerInfo && m.wagerInfo.maxStake > 0 && (
+        <form className="wager-form" onSubmit={async (e) => {
+          e.preventDefault();
+          const amt = Math.floor(Number(wagerAmt) || 0);
+          if (!amt) return;
+          const r = await onWager?.(amt);
+          if (r?.ok) { sfx('power'); notify(`Wager placed: ${r.stake} pts on the finale.`, 'power'); setWagerAmt(''); }
+          else if (r) setErr(r.error || 'Wager failed.');
+        }}>
+          <label htmlFor="wager-input">🎲 Finale wager (double-or-nothing, max {m.wagerInfo.maxStake}):</label>
+          <input id="wager-input" className="input wager-input" type="number" min={1} max={m.wagerInfo.maxStake} step={5} value={wagerAmt} onChange={(e) => setWagerAmt(e.target.value)} placeholder={String(m.wagerInfo.maxStake)} disabled={busy} />
+          <button type="submit" className="btn btn-sm btn-cobalt" disabled={busy || !wagerAmt}>Place</button>
+          {m.wagerInfo.placed && <span className="chip" style={{ background: 'var(--butter)' }}>wagered {m.wagerInfo.stake} 🔒</span>}
+        </form>
+      )}
+    </div>
+  ) : null;
+
+  const frozenBanner = duringQuestion && m.myFlags?.frozen ? (
+    <div className="frozen-banner" role="alert">❄️ Frozen solid by Santa! Wait for the thaw…</div>
+  ) : null;
 
   /* ---------- active question forms ---------- */
   let form: React.ReactNode = null;
@@ -545,7 +590,7 @@ function RoundInner({ view, humour, onSubmit, onPowerup, notify }: Omit<Props, '
   } else if (q.mode === 'pixel') {
     form = (
       <div>
-        <div className="pixel-frame"><PixelCanvas shapeId={q.shapeId} revealed={false} endsAt={m.phaseEndsAt} durationMs={m.durationMs} /></div>
+        <div className="pixel-frame"><PixelCanvas shapeId={q.shapeId} revealed={false} endsAt={m.phaseEndsAt} durationMs={m.durationMs} nowFn={nowFn} /></div>
         <form onSubmit={(e) => { e.preventDefault(); if (text.trim()) submit(text, 'paper').then(() => setText('')); }}>
           <div className="answer-row">
             <input ref={inputRef} className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder="What is it? Guess early for more points…" maxLength={60} aria-label="Your guess" disabled={busy || (q.pixelAttemptsLeft ?? 5) <= 0} autoComplete="off" />
@@ -613,6 +658,42 @@ function RoundInner({ view, humour, onSubmit, onPowerup, notify }: Omit<Props, '
         <p className="field-hint" style={{ marginTop: 10 }}>Correct = 100 + speed bonus. Keep going until time runs out.</p>
       </div>
     );
+  } else if (q.mode === 'fake-friend' && q.fakeStage === 'vote') {
+    form = (
+      <div>
+        <p style={{ fontWeight: 600 }}>Point at the player who has been faking it. Majority vote decides. <strong>The Fake survives if nobody finger them.</strong></p>
+        <div className="vote-grid">
+          {view.players.filter((p: any) => !p.isSpectator && p.id !== view.youId).map((p: any) => (
+            <button key={p.id} type="button" className={`vote-btn ${picked === p.id ? 'picked' : ''}`} disabled={busy}
+              onClick={() => { setPicked(p.id); submit(p.id, 'paper'); }}>
+              <Character id={p.characterId} color={p.color} size={56} mood="thinking" accessory={p.accessory} />
+              <strong>{p.name}</strong>
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  } else if (q.mode === 'santa-sack' && q.santaStage === 'gift') {
+    form = (
+      <div>
+        <div className="gift-toggle" role="group" aria-label="Gift action">
+          <button type="button" className={`btn btn-sm ${giftAction === 'give' ? 'btn-grass' : ''}`} aria-pressed={giftAction === 'give'} onClick={() => setGiftAction('give')}>🎁 {t(lang, 'giveGift')}</button>
+          <button type="button" className={`btn btn-sm ${giftAction === 'steal' ? 'btn-vermilion' : ''}`} aria-pressed={giftAction === 'steal'} onClick={() => setGiftAction('steal')}>🦹 {t(lang, 'stealGift')}</button>
+        </div>
+        <p style={{ fontWeight: 600 }}>{giftAction === 'give' ? 'Pick a friend to receive DOUBLE your finale points.' : 'Pick a rival and take ALL their finale points.'}</p>
+        <div className="vote-grid">
+          {view.players.filter((p: any) => !p.isSpectator && p.id !== view.youId).map((p: any) => (
+            <button key={p.id} type="button" className={`vote-btn ${picked === p.id ? 'picked' : ''}`} disabled={busy}
+              onClick={() => { setPicked(p.id); submit({ action: giftAction, targetId: p.id }, 'gift'); }}>
+              <Character id={p.characterId} color={p.color} size={56} mood="happy" accessory={p.accessory === 'santa' ? 'santa' : 'santa'} />
+              <strong>{p.name}</strong>
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  } else if (q.mode === 'santa-sack' && q.subtype === 'carol') {
+    form = textForm('Name that carol… 🎄');
   } else if (q.mode === 'two-truths') {
     form = (
       <div className="placard-grid" style={{ gridTemplateColumns: '1fr' }}>
@@ -635,8 +716,10 @@ function RoundInner({ view, humour, onSubmit, onPowerup, notify }: Omit<Props, '
   }
 
   return (
-    <div className="stage-card">
+    <div className={`stage-card ${m.myFlags?.frozen ? 'frosted' : ''} ${q.mode === 'santa-sack' ? 'santa-stage' : ''}`}>
       {header}
+      {excitementBar}
+      {frozenBanner}
       {form}
       {powerupsBar}
     </div>
@@ -644,7 +727,7 @@ function RoundInner({ view, humour, onSubmit, onPowerup, notify }: Omit<Props, '
 }
 
 /* ---------------- reveal ---------------- */
-function RevealBody({ view, humour }: { view: any; humour: boolean }) {
+function RevealBody({ view, humour, nowFn }: { view: any; humour: boolean; nowFn?: () => number }) {
   const m = view.match;
   const q = m.question;
   const reveal = m.reveal || { entries: [], explanation: '' };
@@ -668,14 +751,27 @@ function RevealBody({ view, humour }: { view: any; humour: boolean }) {
 
   const row = (e: any, i: number) => {
     const p = byId[e.playerId] || { name: e.name, characterId: e.characterId, color: '#F33B24' };
-    const mood: Mood = e.correct ? 'celebrating' : !e.answer || e.answer.startsWith('(no') ? 'sleepy' : 'sad';
+    let mood: Mood = e.correct ? 'celebrating' : !e.answer || e.answer.startsWith('(no') ? 'sleepy' : 'sad';
+    if (e.fakeRole === 'fake') mood = reveal.fakeCaught ? 'panicking' : 'laughing';
+    else if (e.votedFor && e.votedFor === reveal.fakeId) mood = 'proud';
     return (
       <div key={e.playerId} className={`score-row ${i === 0 && e.points > 0 ? 'top' : ''}`} style={{ animationDelay: `${i * 90}ms` }}>
         <span className="rank-badge">{i + 1}</span>
         <Character id={p.characterId ?? e.characterId ?? 0} color={p.color || '#F33B24'} size={42} mood={mood} accessory={p.accessory} />
         <span style={{ minWidth: 0 }}>
-          <strong>{p.name}</strong>
+          <strong>{p.name}{e.fakeRole === 'fake' ? ' 👺 FAKE!' : ''}</strong>
           <div className="sr-answer">“{e.answer || '—'}”{e.matched ? ` → ${e.matched}` : ''}{e.canonical && e.canonical !== e.answer ? ` (${e.canonical})` : ''}</div>
+          <div className="sr-badges">
+            {e.hotBonus ? <span className="badge-hot">🔥 hot streak +{e.hotBonus}</span> : null}
+            {e.wagerDelta ? <span className="badge-wager">🎲 wager {e.wagerDelta > 0 ? '+' : ''}{e.wagerDelta}</span> : null}
+            {e.gift === 'double' ? <span className="badge-gift">🎁 +{e.giftPoints} gift</span> : null}
+            {e.gift === 'freeze' ? <span className="badge-gift">❄ froze {byId[e.giftTo]?.name || 'a rival'}</span> : null}
+            {e.gift === 'coal' ? <span className="badge-coal">🪨 lump of coal</span> : null}
+            {e.gift === 'give' ? <span className="badge-gift">🎁 → {byId[e.giftTo]?.name || '?'} +{e.giftPoints}</span> : null}
+            {e.gift === 'steal' ? <span className="badge-steal">🦹 stole {e.giftPoints} from {byId[e.giftTo]?.name || '?'}</span> : null}
+            {e.fakeRole === 'fake' && e.fooled ? <span className="badge-fake">fooled {e.fooled} voter{e.fooled > 1 ? 's' : ''}</span> : null}
+            {e.votedFor ? <span className="badge-vote">voted: {byId[e.votedFor]?.name || '?'}</span> : null}
+          </div>
         </span>
         <span className="sr-points points-pop">+{e.points}</span>
       </div>
@@ -825,9 +921,40 @@ function RevealBody({ view, humour }: { view: any; humour: boolean }) {
   } else if (q.mode === 'pixel') {
     special = (
       <div className="pixel-frame" style={{ maxWidth: 520, margin: '14px auto 0' }}>
-        <PixelCanvas shapeId={q.shapeId} revealed endsAt={m.phaseEndsAt} durationMs={m.durationMs} />
+        <PixelCanvas shapeId={q.shapeId} revealed endsAt={m.phaseEndsAt} durationMs={m.durationMs} nowFn={nowFn} />
       </div>
     );
+  } else if (q.mode === 'fake-friend') {
+    const fakeP = reveal.fakeId ? byId[reveal.fakeId] : null;
+    const votes = reveal.votes || {};
+    special = (
+      <div style={{ marginTop: 14 }}>
+        <div className="tv-screen">
+          {fakeP && <Character id={fakeP.characterId} color={fakeP.color} size={120} mood={reveal.fakeCaught ? 'panicking' : 'laughing'} accessory={fakeP.accessory} />}
+          <div className="display" style={{ fontWeight: 800, fontSize: '1.35rem' }}>
+            {fakeP ? `${fakeP.name} was the FAKE FRIEND! ${reveal.fakeCaught ? '🎉 Caught red-handed!' : '😈 And got away with it!'}` : 'The fake slips away…'}
+          </div>
+          <div style={{ opacity: .9, fontWeight: 600 }}>
+            {Object.entries(votes).map(([vid, tid]: any) => `${byId[vid]?.name || '?'} → ${byId[tid]?.name || '?'}`).join(' · ') || 'No votes cast.'}
+          </div>
+        </div>
+      </div>
+    );
+  } else if (q.mode === 'santa-sack') {
+    const giftLines = entries.filter((e: any) => e.gift && e.gift !== 'none').map((e: any) => {
+      const who = byId[e.playerId]?.name || e.name;
+      if (e.gift === 'double') return `🎁 ${who}: +${e.giftPoints} bonus`;
+      if (e.gift === 'freeze') return `❄ ${who} froze ${byId[e.giftTo]?.name || 'a rival'}!`;
+      if (e.gift === 'coal') return `🪨 ${who}: lump of coal`;
+      if (e.gift === 'give') return `🎁 ${who} gifted +${e.giftPoints} to ${byId[e.giftTo]?.name || '?'}`;
+      if (e.gift === 'steal') return `🦹 ${who} stole ${e.giftPoints} from ${byId[e.giftTo]?.name || '?'}`;
+      return '';
+    }).filter(Boolean);
+    special = giftLines.length ? (
+      <div className="gift-summary" style={{ marginTop: 14 }}>
+        {giftLines.map((l: string, i: number) => <div key={i} className="chip" style={{ background: 'var(--butter)', margin: '0 6px 6px 0' }}>{l}</div>)}
+      </div>
+    ) : null;
   } else if (m.kind === 'survival' || q.mode === 'survival') {
     const alive = view.players.filter((p: any) => !p.isSpectator);
     special = (
@@ -873,6 +1000,12 @@ function RevealBody({ view, humour }: { view: any; humour: boolean }) {
         {reveal.correctDisplay && <span className="chip" style={{ background: 'var(--butter)' }}>{reveal.correctDisplay}</span>}
         {snackLine && <span className="snack-line">“{snackLine}”</span>}
       </div>
+      {reveal.steal && (
+        <div className="steal-banner" role="status">
+          🔥 <strong>{byId[reveal.steal.bettorId]?.name || 'Someone'}</strong> bet on outscoring <strong>{byId[reveal.steal.targetId]?.name || 'the leader'}</strong> —{' '}
+          {reveal.steal.won ? `WON! +50 / −50 (${reveal.steal.bettorPoints} vs ${reveal.steal.targetPoints})` : `lost (−25). Points: ${reveal.steal.bettorPoints} vs ${reveal.steal.targetPoints}`}
+        </div>
+      )}
       {special}
       {q.mode === 'bluff' ? (
         <div className="reveal-list">{entries.map((e: any, i: number) => row(e, i))}</div>

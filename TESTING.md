@@ -74,3 +74,40 @@ skips reveal phases like a host would.)
   code-reviewed, not machine-audited.
 - **No real-device LAN test**: two-client Socket.IO tests simulate
   independent devices; the same build serves phones via the room code/link.
+
+
+## Revamp round (Dec 2026)
+
+Executed after the revamp changes:
+
+| Check | Command | Result |
+| --- | --- | --- |
+| Type safety | `npm run typecheck` | PASS (client + server configs) |
+| Unit tests | `npm test` | PASS 10/10 |
+| Production build | `npm run build` | PASS |
+| Multiplayer integration | `npm run test:multiplayer` | PASS 19/19 (unchanged) |
+| Per-mode smoke (12 modes) | `node tests/modes-smoke.mjs` | PASS all |
+| Revamp smoke | `node tests/revamp-smoke.mjs` | PASS 59/59 — quick-match routing (public-only, no bots, fallback creates public room), resume-before-lock/password, Fake Friend full round (role secrecy pre-reveal, vote stage, reveal), Santa's Sack 8 rounds incl. gift stage + finale transfers, hot-streak bonus, steal resolution, wager payout, 4-guess Pixel Panic, CSV import add/dedupe/errors + imported question appearing in a live match, odd-question counts, challenge score board + seed determinism |
+
+Bugs found by the revamp tests (all fixed and re-verified):
+
+1. **Santa finale gift stage skipped** when all players answered quickly —
+   the early-finish path called `endRound` directly instead of entering
+   the gift stage. Found by `revamp-smoke.mjs`; fixed in
+   `maybeFinishStageEarly`.
+2. **Bot gift picks raced the stage end** — the gift stage's early-finish
+   only waited for players who had submitted answers, so bot picks
+   (scheduled timers) could be cleared by a host phase-skip before firing.
+   Eligibility now always includes bots.
+3. A `q`/`m.question` reference error in the same code path, caught by
+   `tsc` (tsx would have swallowed it via the socket crash-guard).
+4. Test-harness issues (not product bugs): a locked room correctly rejects
+   even correct passwords for *new* players (resume-before-lock needs a
+   valid prior token — test rewritten to lock the room *after* joining);
+   CSV re-import correctly reports duplicates on re-run because imports
+   persist on disk across restarts (verified behaviour).
+
+Still **not** executed (unchanged from v1): real-device/browser visual QA
+(this sandbox has no browser), 12-player load test, Postgres/Docker/axe
+audits. The revamp client was verified by typecheck + build + server-side
+integration tests only.

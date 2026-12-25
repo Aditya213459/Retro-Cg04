@@ -17,6 +17,20 @@ export interface MatchRecord {
   won: boolean;
 }
 
+export interface StreakState {
+  current: number; best: number; lastPlayedDate: string;
+  freezeAvailable: boolean; days: string[];
+}
+export interface RivalRecord {
+  name: string; characterId: number; color: string;
+  theyBeatMe: number; iBeatThem: number; lastAt: number;
+}
+export interface AlbumSticker { text: string; category: string; at: number }
+export interface LastMatch {
+  mode: string; code: string; won: boolean; place: number;
+  players: number; winnerName: string; at: number;
+}
+
 export interface Profile {
   name: string; characterId: number; color: string; accessory: string;
   xp: number; games: number; wins: number; roundsPlayed: number;
@@ -26,6 +40,11 @@ export interface Profile {
   history: MatchRecord[];
   daily: { streak: number; lastDate: string; bestScore: number; playedDates: string[] };
   settings: Settings;
+  streak: StreakState;
+  rivals: Record<string, RivalRecord>;
+  album: AlbumSticker[];
+  lastMatch: LastMatch | null;
+  hatsUnlocked: string[];
 }
 
 export const defaultProfile = (): Profile => ({
@@ -33,6 +52,8 @@ export const defaultProfile = (): Profile => ({
   xp: 0, games: 0, wins: 0, roundsPlayed: 0, correctAnswers: 0, totalAnswers: 0, uniqueAnswers: 0,
   categoryStats: {}, achievements: [], history: [],
   daily: { streak: 0, lastDate: '', bestScore: 0, playedDates: [] },
+  streak: { current: 0, best: 0, lastPlayedDate: '', freezeAvailable: true, days: [] },
+  rivals: {}, album: [], lastMatch: null, hatsUnlocked: [],
   settings: {
     sound: true, volume: 0.6, humour: true, vibration: true,
     reducedMotion: false, contrast: false, textSize: 'm', language: 'en',
@@ -46,7 +67,14 @@ export function loadProfile(): Profile {
     if (!raw) return defaultProfile();
     const parsed = JSON.parse(raw);
     const base = defaultProfile();
-    return { ...base, ...parsed, settings: { ...base.settings, ...(parsed.settings || {}) } };
+    return {
+      ...base, ...parsed,
+      settings: { ...base.settings, ...(parsed.settings || {}) },
+      streak: { ...base.streak, ...(parsed.streak || {}) },
+      rivals: parsed.rivals || {},
+      album: Array.isArray(parsed.album) ? parsed.album : [],
+      hatsUnlocked: Array.isArray(parsed.hatsUnlocked) ? parsed.hatsUnlocked : [],
+    };
   } catch { return defaultProfile(); }
 }
 export function saveProfile(p: Profile) {
@@ -149,4 +177,61 @@ export function computeAchievements(p: Profile, extra?: { bluffFools?: number; f
   if (levelFromXp(p.xp) >= 5) add('level-5');
   if (levelFromXp(p.xp) >= 10) add('level-10');
   return ACHIEVEMENTS.filter((a) => have.has(a.id)).map((a) => a.id);
+}
+
+
+/* ---------------- revamp: streaks, album, rivals ---------------- */
+
+/** Local calendar date (YYYY-MM-DD) — streaks run on the player's local day. */
+export function localDateKey(d: Date = new Date()): string {
+  const y = d.getFullYear(), mo = String(d.getMonth() + 1).padStart(2, '0'), da = String(d.getDate()).padStart(2, '0');
+  return `${y}-${mo}-${da}`;
+}
+export function shiftDateKey(key: string, deltaDays: number): string {
+  const d = new Date(`${key}T12:00:00`);
+  d.setDate(d.getDate() + deltaDays);
+  return localDateKey(d);
+}
+export function daysBetweenKeys(a: string, b: string): number {
+  const da = new Date(`${a}T12:00:00`).getTime(), db = new Date(`${b}T12:00:00`).getTime();
+  return Math.round((db - da) / 86400000);
+}
+
+/** Advance the daily streak for a finished match today. One freeze per 7-day run. */
+export function applyStreakToday(prev: StreakState, today: string = localDateKey()): StreakState {
+  if (prev.lastPlayedDate === today) return prev;
+  let { current, freezeAvailable } = prev;
+  if (prev.lastPlayedDate) {
+    const gap = daysBetweenKeys(prev.lastPlayedDate, today);
+    if (gap === 1) current += 1;
+    else if (gap === 2 && freezeAvailable) { freezeAvailable = false; current += 1; }
+    else current = 1;
+  } else current = 1;
+  if (current > 0 && current % 7 === 0) freezeAvailable = true;
+  const days = [...prev.days.filter((d) => d !== today), today].slice(-120);
+  return { current, best: Math.max(prev.best, current), lastPlayedDate: today, freezeAvailable, days };
+}
+
+/** Hats earned at streak milestones 3 / 7 / 30 days. */
+export const STREAK_HATS: { days: number; id: string; label: string }[] = [
+  { days: 3, id: 'party', label: 'Party Hat (3-day streak)' },
+  { days: 7, id: 'crown', label: 'Streak Crown (7-day streak)' },
+  { days: 30, id: 'halo', label: 'Halo (30-day streak)' },
+];
+export function hatsForStreak(current: number, already: string[]): string[] {
+  const earned = STREAK_HATS.filter((h) => current >= h.days).map((h) => h.id);
+  return [...new Set([...already, ...earned])];
+}
+
+/** The friend who has beaten you the most times on this device. */
+export function topRival(p: Profile): RivalRecord | null {
+  const list = Object.values(p.rivals).filter((r) => r.theyBeatMe > 0);
+  if (!list.length) return null;
+  return list.sort((a, b) => b.theyBeatMe - a.theyBeatMe || b.lastAt - a.lastAt)[0];
+}
+
+/** Holiday season window (Dec 20 – Jan 2, local): Santa mode + snow. */
+export function isHolidaySeason(d: Date = new Date()): boolean {
+  const mo = d.getMonth(), day = d.getDate();
+  return (mo === 11 && day >= 20) || (mo === 0 && day <= 2);
 }

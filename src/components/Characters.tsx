@@ -33,6 +33,7 @@ interface Props {
   accessory?: string;
   lookX?: number; // -1..1 (cursor tracking when provided)
   lookY?: number;
+  fire?: boolean; // hot-streak flames behind the character
   size?: number | string;
   className?: string;
   style?: React.CSSProperties;
@@ -40,7 +41,7 @@ interface Props {
 
 /** Original layered-SVG OFFBEAT characters. Eyes blink on randomised
  *  per-character timers; pupils can follow the cursor. */
-export default function Character({ id, color = '#F33B24', mood = 'idle', accessory, lookX = 0, lookY = 0, size = 72, className, style }: Props) {
+export default function Character({ id, color = '#F33B24', mood = 'idle', accessory, lookX = 0, lookY = 0, fire = false, size = 72, className, style }: Props) {
   const [blink, setBlink] = useState(false);
   const timers = useRef<number[]>([]);
   useEffect(() => {
@@ -268,6 +269,10 @@ export default function Character({ id, color = '#F33B24', mood = 'idle', access
     if (accessory === 'shades') return (<g><rect x={28} y={38} width={18} height={10} fill={INK} /><rect x={54} y={38} width={18} height={10} fill={INK} /><rect x={44} y={41} width={12} height={3} fill={INK} /></g>);
     if (accessory === 'star') return (<g transform="translate(76 16)"><polygon points="0,-11 3,-3 11,-3 4.5,2 7,10 0,5 -7,10 -4.5,2 -11,-3 -3,-3" fill="#FFDA45" stroke={INK} strokeWidth={2} /></g>);
     if (accessory === 'medal') return (<g transform="translate(50 88)"><path d="M-6 -12 L0 0 L6 -12" stroke="#F33B24" strokeWidth={4} fill="none" /><circle cy={6} r={8} fill="#FFDA45" stroke={INK} strokeWidth={2.4} /><text y={10} textAnchor="middle" fontSize={10} fill={INK} fontWeight="bold">1</text></g>);
+    if (accessory === 'santa') return (<g transform="translate(46 16)"><path d="M-20 8 Q-16 -16 8 -14 Q24 -12 26 -2 Q27 4 20 7" fill="#F33B24" stroke={INK} strokeWidth={2.6} /><rect x={-22} y={4} width={46} height={8} rx={4} fill="#fff" stroke={INK} strokeWidth={2.4} /><circle cx={25} cy={2} r={6} fill="#fff" stroke={INK} strokeWidth={2.2} /></g>);
+    if (accessory === 'party') return (<g transform="translate(64 14)"><polygon points="0,-18 9,4 -9,4" fill="#244BFF" stroke={INK} strokeWidth={2.2} /><circle cy={-19} r={4.5} fill="#FFDA45" stroke={INK} strokeWidth={2} /><path d="M-6 -6 L6 -9 M-4 0 L6 -2" stroke="#FFDA45" strokeWidth={2.4} /></g>);
+    if (accessory === 'crown') return (<g transform="translate(50 14)"><path d="M-17 8 L-15 -8 L-6 0 L0 -12 L6 0 L15 -8 L17 8 Z" fill="#FFDA45" stroke={INK} strokeWidth={2.4} /><circle cx={0} cy={-13} r={3} fill="#F33B24" stroke={INK} strokeWidth={1.8} /></g>);
+    if (accessory === 'halo') return (<g transform="translate(50 6)"><ellipse rx={15} ry={5} fill="none" stroke="#FFDA45" strokeWidth={3.4} /></g>);
     return null;
   };
 
@@ -276,6 +281,12 @@ export default function Character({ id, color = '#F33B24', mood = 'idle', access
   return (
     <svg viewBox="0 0 100 100" width={size} height={size} className={`${moodClass} ${className || ''}`} style={{ display: 'block', overflow: 'visible', ...style }} role="img" aria-label={CHARACTER_META[id % 16].name}>
       <ellipse cx={50} cy={94} rx={24} ry={4} fill={INK} opacity={0.14} />
+      {fire && (
+        <g className="char-fire" aria-hidden="true">
+          <path d="M22 78 Q12 52 28 34 Q26 50 34 46 Q30 28 48 12 Q50 28 58 36 Q74 24 72 48 Q84 56 78 78 Q50 88 22 78 Z" fill="#F33B24" opacity={0.85} />
+          <path d="M34 76 Q30 58 42 48 Q44 60 50 54 Q52 42 60 46 Q66 58 62 76 Q48 82 34 76 Z" fill="#FFDA45" opacity={0.9} />
+        </g>
+      )}
       {body()}
       {accessoryEl()}
     </svg>

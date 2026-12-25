@@ -244,6 +244,9 @@ export default function Lobby({ view, onReady, onSettings, onStart, onLeave, onK
                 <Toggle label="Allow late joining (as spectator first)" on={draft.allowLateJoin} onChange={(v) => setDraft({ ...draft, allowLateJoin: v })} />
                 <Toggle label="Lock room (no new joins)" on={draft.locked} onChange={(v) => setDraft({ ...draft, locked: v })} />
                 <Toggle label="Final round x2 comeback multiplier" on={draft.finalMultiplier === 2} onChange={(v) => setDraft({ ...draft, finalMultiplier: v ? 2 : 1 })} />
+                <Toggle label="Public room — Quick Match strangers can hop in" on={draft.publicRoom} onChange={(v) => setDraft({ ...draft, publicRoom: v })} />
+                <Toggle label="Steal bets (last place vs leader, round before finale)" on={draft.stealEnabled !== false} onChange={(v) => setDraft({ ...draft, stealEnabled: v })} />
+                <Toggle label="Finale wagers (double-or-nothing secret bets)" on={draft.wagersEnabled !== false} onChange={(v) => setDraft({ ...draft, wagersEnabled: v })} />
                 <div className="field" style={{ marginTop: 10 }}>
                   <label htmlFor="set-pass">Room password <span className="field-hint">(empty = no password)</span></label>
                   <input id="set-pass" className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={view.settings.hasPassword ? '•••••• (set)' : 'Optional'} autoComplete="new-password" />
@@ -257,6 +260,8 @@ export default function Lobby({ view, onReady, onSettings, onStart, onLeave, onK
                 <dt style={{ fontWeight: 800 }}>Rounds</dt><dd style={{ margin: 0 }}>{view.settings.rounds}</dd>
                 <dt style={{ fontWeight: 800 }}>Players</dt><dd style={{ margin: 0 }}>{players.length} / {view.settings.maxPlayers}</dd>
                 <dt style={{ fontWeight: 800 }}>Power-ups</dt><dd style={{ margin: 0 }}>{view.settings.powerupsEnabled ? 'On' : 'Off'}</dd>
+                <dt style={{ fontWeight: 800 }}>Public room</dt><dd style={{ margin: 0 }}>{view.settings.publicRoom ? 'Yes — Quick Match can join' : 'No'}</dd>
+                <dt style={{ fontWeight: 800 }}>Steal / wagers</dt><dd style={{ margin: 0 }}>{view.settings.stealEnabled !== false ? 'Steal on' : 'Steal off'} · {view.settings.wagersEnabled !== false ? 'Wagers on' : 'Wagers off'}</dd>
                 <dt style={{ fontWeight: 800 }}>Spectators</dt><dd style={{ margin: 0 }}>{spectators.length ? spectators.map((s: any) => s.name).join(', ') : 'none yet'}</dd>
               </dl>
             )}

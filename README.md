@@ -148,15 +148,47 @@ handles character idle/blink/celebrate cycles. `prefers-reduced-motion` and
 an in-app Reduced Motion setting are respected. Layout breakpoints are
 considered at 320px–1920px; mobile-first stacking on small screens.
 
+## Revamp — what's new
+
+- **17 modes now**: the original 15 plus **Fake Friend** (original social
+  deduction — answer questions, secretly spot the saboteur, vote) and
+  **Santa's Sack** (seasonal: Christmas MCQs, emoji-carol guessing,
+  naughty-or-nice, mystery gifts incl. screen-freezes, and a give-or-steal
+  finale; active Dec 20 – Jan 2).
+- **Excitement systems**: 3-in-a-row hot streaks (+25, flame badge),
+  once-a-match Steal bets (last place vs leader), secret double-or-nothing
+  finale wagers, roast awards on the results page, daily streaks with a
+  freeze and milestone hats (3/7/30 days), a rare-answer album, and a
+  head-to-head rivalry tracker — all host-toggleable where appropriate.
+- **Front page**: Today's Odd Question (live same-answer counts), streak
+  stamps, last-match headline + rematch, a WANTED poster for your nemesis,
+  real open-room classifieds, Friday theme votes, and falling snow in the
+  holiday window. New players see only Play / Odd Question / holiday
+  banner until they've played.
+- **Challenge Link**: share a link — friends get the identical question
+  set (deterministic per seed) and chase your score on a shared board.
+- **Admin CSV importer**: download a template, preview rows, duplicate
+  detection, per-row errors; imports persist on the server and appear in
+  live matches.
+- **Robustness**: Quick Match only joins public, bot-free rooms; returning
+  players resume before lock/password checks; rooms expire after 2h of
+  inactivity (sweep); every socket handler is crash-guarded; Pixel Panic
+  and Speed Round end early when everyone is done; client countdowns use
+  the server clock (offset-corrected).
+
 ## Question database — honest counts
 
 The in-app Admin panel (`/api/admin/stats`) reports live pool statistics.
-Curated base items total **~1,700** across banks/datasets (384 word-bank
-entries counted per category, 84 curated facts, 30 estimates, 40 bridges,
-36 bluffs, 36 dated timeline events, 20 pixel pictures…). *Playable prompt
-combinations* are far larger because modes combine datasets (every valid
-category×letter for Odd Mind, every 4-event timeline ordering, …). The
-panel shows both numbers per mode with notes — no inflated totals.
+Curated base items total **5,172** across banks/datasets: 985 word-bank
+entries (countries incl. capitals, cities, animals, foods, fruits, sports,
+all 118 chemical elements, Indian states), **503 facts** (hand-written
+Chhattisgarh/Bollywood/cricket/India/JEE-science batches plus facts
+generated from the verified capital/element/state reference lists), 30
+estimates, 40 bridges, 36 bluffs, 36 dated timeline events, 20 pixel
+pictures, and the seasonal Santa set. *Playable prompt combinations* are
+far larger because modes combine datasets (every valid category×letter for
+Odd Mind, every 4-event timeline ordering, …). The panel shows both numbers
+per mode with notes — no inflated totals.
 
 Templated questions are generated only from the verified datasets above or
 from computed maths in the datasets; sources are never invented. Unvetted
@@ -169,6 +201,7 @@ moderation review, which is not enabled in this build).
 npm test                  # 10 unit tests (validation/scoring/pools/daily)
 npm run test:multiplayer  # 19 checks: two live clients, full match, rematch
 node tests/modes-smoke.mjs estimate bluff pixel timeline   # per-mode smoke
+node tests/revamp-smoke.mjs                               # revamp: quick-match routing, resume, Fake Friend, Santa, streak/steal/wager, imports, challenge
 npm run typecheck
 npm run build
 ```

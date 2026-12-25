@@ -2,6 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
 import Character, { CHARACTER_META } from './Characters';
 import type { Profile } from '../progression';
+import {
+  localDateKey, shiftDateKey, isHolidaySeason, topRival, STREAK_HATS,
+} from '../progression';
+import { modeMeta } from '../../shared/questions';
 import { t } from '../i18n';
 import { sfx, buzz } from '../audio';
 
@@ -19,6 +23,33 @@ const SPEECH: Record<number, string[]> = {
   13: ['Who? What? Where?', 'Excellent question. Next?'],
   2: ['*determined pencil noises*', 'I carried the T. The T is heavy.'],
 };
+const ODD_PROMPTS = [
+  'Name a fruit.', 'Name a snack you could eat right now.', 'Name a city you dream of visiting.',
+  'Name a pet you wish you had.', 'Name a song everyone knows.', 'Name a superpower (short!).',
+  'Name a breakfast food.', 'Name a place to hide a treasure.', 'Name a one-word movie review.',
+  'Name a colour of socks.', 'Name a thing you shout at traffic.', 'Name a shortcut to happiness.',
+  'Name a dinosaur (real or not).', 'Name a thing in your pocket right now.', 'Name a vegetable you actually like.',
+  'Name a rain sound.', 'Name a cartoon villain.', 'Name a word for your mood today.',
+  'Name a snack from your childhood.', 'Name a place you never want to visit.', 'Name a musical instrument.',
+  'Name a lie everyone tells.', 'Name a thing that is always lost.', 'Name a flavour of ice cream.',
+  'Name a superhero sidekick.', 'Name a gadget you badly need.', 'Name a sound that wakes you up.',
+  'Name a fictional school subject.',
+];
+const THEMES = ['Bollywood Night', 'Cricket Fever', 'Space Oddities', 'Foodie Week', 'Chhattisgarh Pride', 'Brain Teasers'];
+const ODD_KEY = 'offbeat-odd-v1';
+const VOTE_KEY = 'offbeat-theme-vote-v1';
+
+function oddPromptFor(dateKey: string): string {
+  let h = 0;
+  for (let i = 0; i < dateKey.length; i++) h = (h * 31 + dateKey.charCodeAt(i)) >>> 0;
+  return ODD_PROMPTS[h % ODD_PROMPTS.length];
+}
+function loadOddRecord(): Record<string, { prompt: string; answer: string }> {
+  try { return JSON.parse(localStorage.getItem(ODD_KEY) || '{}'); } catch { return {}; }
+}
+function saveOddRecord(rec: Record<string, { prompt: string; answer: string }>) {
+  try { localStorage.setItem(ODD_KEY, JSON.stringify(rec)); } catch { /* private mode */ }
+}
 
 interface HomeProps {
   profile: Profile;
@@ -32,13 +63,17 @@ interface HomeProps {
   busy: boolean;
 }
 
-type Intent = 'friends' | 'join' | 'daily' | 'solo' | 'quick' | null;
+type Intent = 'friends' | 'join' | 'daily' | 'solo' | 'quick' | 'santa' | 'fake' | null;
 
 export function SetupModal({ profile, title, cta, onClose, onConfirm }: {
   profile: Profile; title: string; cta: string;
   onClose: () => void; onConfirm: (p: Profile) => void;
 }) {
   const [draft, setDraft] = useState<Profile>(profile);
+  const extraAccessories = (profile.hatsUnlocked || []).map((id) => ({
+    id, label: STREAK_HATS.find((h) => h.id === id)?.label || id,
+  }));
+  const allAccessories = [...ACCESSORIES, ...extraAccessories.filter((a) => !ACCESSORIES.some((b) => b.id === a.id))];
   return (
     <div className="modal-backdrop" onClick={onClose} role="presentation">
       <div className="modal-card" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={title}>
@@ -67,11 +102,11 @@ export function SetupModal({ profile, title, cta, onClose, onConfirm }: {
             <div className="field">
               <span className="field-label">Accessory</span>
               <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
-                {ACCESSORIES.map((a) => (
+                {allAccessories.map((a) => (
                   <button key={a.id} type="button" className={`chip ${draft.accessory === a.id ? 'selected' : ''}`} style={draft.accessory === a.id ? { background: 'var(--butter)' } : undefined} onClick={() => setDraft({ ...draft, accessory: a.id })}>{a.label}</button>
                 ))}
               </div>
-              <span className="field-hint">Cosmetics only — zero gameplay advantage, forever.</span>
+              <span className="field-hint">Cosmetics only — zero gameplay advantage, forever. Streak hats unlock at 3/7/30 days.</span>
             </div>
           </div>
         </div>
@@ -112,12 +147,37 @@ function useDailyCountdown() {
   return left;
 }
 
+function SnowLayer({ count = 26 }: { count?: number }) {
+  const flakes = useMemo(() => Array.from({ length: count }, (_, i) => ({
+    left: (i * 37.7) % 100,
+    delay: (i % 9) * 1.7,
+    duration: 9 + (i % 5) * 3,
+    size: 11 + (i % 4) * 5,
+  })), [count]);
+  return (
+    <div className="snow-layer" aria-hidden="true">
+      {flakes.map((f, i) => (
+        <span key={i} className="snow-flake" style={{ left: `${f.left}%`, animationDelay: `${f.delay}s`, animationDuration: `${f.duration}s`, fontSize: f.size }}>❄</span>
+      ))}
+    </div>
+  );
+}
+
 export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick, onDaily, onSolo, onOpenPanel, busy }: HomeProps) {
   const lang = profile.settings.language;
   const [intent, setIntent] = useState<Intent>(null);
   const [code, setCode] = useState<string[]>(['', '', '', '', '', '']);
   const [codeErr, setCodeErr] = useState(false);
   const [speech, setSpeech] = useState<{ id: number; text: string } | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [oddDraft, setOddDraft] = useState('');
+  const [oddBusy, setOddBusy] = useState(false);
+  const [oddRecord, setOddRecord] = useState(loadOddRecord);
+  const [oddCounts, setOddCounts] = useState<{ today: any; yesterday: any }>({ today: null, yesterday: null });
+  const [openRooms, setOpenRooms] = useState<any[]>([]);
+  const [votePick, setVotePick] = useState<string | null>(null);
+  const [challengeLink, setChallengeLink] = useState('');
+  const [challengeCopied, setChallengeCopied] = useState(false);
   const [introDone, setIntroDone] = useState(() => {
     if (typeof window === 'undefined') return true;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -126,6 +186,58 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
   const introRef = useRef<HTMLDivElement>(null);
   const dailyLeft = useDailyCountdown();
   const codeRefs = useRef<(HTMLInputElement | null)[]>([]);
+
+  const todayKey = localDateKey();
+  const yesterdayKey = shiftDateKey(todayKey, -1);
+  const holiday = isHolidaySeason();
+  const streakNow = profile.streak?.current || 0;
+  const playedToday = profile.streak?.lastPlayedDate === todayKey;
+  const rival = topRival(profile);
+  const lastMatch = profile.lastMatch;
+  const stamps = useMemo(() => {
+    const days = profile.streak?.days || [];
+    return Array.from({ length: 7 }, (_, i) => {
+      const key = shiftDateKey(todayKey, i - 6);
+      const d = new Date(`${key}T12:00:00`);
+      return { key, inked: days.includes(key), label: 'SMTWTFS'[d.getDay()], today: i === 6 };
+    });
+  }, [profile.streak?.days, todayKey]);
+
+  // Friday theme vote (stored on this device)
+  const isFriday = new Date().getDay() === 5;
+  const mondayKey = shiftDateKey(todayKey, -((new Date().getDay() + 6) % 7));
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(VOTE_KEY) || 'null');
+      if (saved?.mondayKey === mondayKey) setVotePick(saved.pick);
+    } catch { /* ignore */ }
+  }, [mondayKey]);
+
+  // Today's Odd Question: live counts from this server
+  const loadOdd = async () => {
+    try {
+      const [tRes, yRes] = await Promise.all([
+        fetch(`/api/odd-question?date=${todayKey}`), fetch(`/api/odd-question?date=${yesterdayKey}`),
+      ]);
+      setOddCounts({ today: await tRes.json().catch(() => null), yesterday: await yRes.json().catch(() => null) });
+    } catch { /* offline — card still answers locally */ }
+  };
+  useEffect(() => { void loadOdd(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+
+  // Classifieds: real public lobby rooms from this server
+  useEffect(() => {
+    let alive = true;
+    const pull = async () => {
+      try {
+        const res = await fetch('/api/stats');
+        const json = await res.json();
+        if (alive && res.ok) setOpenRooms(Array.isArray(json.rooms) ? json.rooms : []);
+      } catch { /* keep last list */ }
+    };
+    void pull();
+    const id = setInterval(pull, 30000);
+    return () => { alive = false; clearInterval(id); };
+  }, []);
 
   useEffect(() => {
     if (introDone || profile.settings.reducedMotion) return;
@@ -180,16 +292,56 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
     else if (it === 'daily') onDaily(p);
     else if (it === 'solo') onSolo(p);
     else if (it === 'quick') onQuick(p);
+    else if (it === 'santa') onCreate({ mode: 'santa-sack', rounds: 8 }, p);
+    else if (it === 'fake') onCreate({ mode: 'fake-friend', rounds: 5 }, p);
   };
 
-  const intentTitle = intent === 'friends' ? 'Create your room' : intent === 'join' ? `Join room ${fullCode}` : intent === 'daily' ? 'Daily challenge' : intent === 'solo' ? 'Solo practice' : 'Quick match';
-  const intentCta = intent === 'friends' ? 'Create room' : intent === 'join' ? 'Join room' : intent === 'daily' ? 'Play today\u2019s daily' : intent === 'solo' ? 'Start practicing' : 'Find a match';
+  const intentTitle = intent === 'friends' ? 'Create your room' : intent === 'join' ? `Join room ${fullCode}` : intent === 'daily' ? "Today's daily challenge" : intent === 'solo' ? 'Solo practice' : intent === 'santa' ? "Santa's Sack 🎄" : intent === 'fake' ? 'Fake Friend 👺' : 'Quick match';
+  const intentCta = intent === 'friends' ? 'Create room' : intent === 'join' ? 'Join room' : intent === 'daily' ? 'Play today’s daily' : intent === 'solo' ? 'Start practicing' : intent === 'santa' ? 'Ho ho ho — create!' : intent === 'fake' ? 'Create (needs 3+ players!)' : 'Find a match';
 
   const pokeChar = (id: number) => {
     const lines = SPEECH[id] || ['Hello!'];
     setSpeech({ id, text: lines[Math.floor(Math.random() * lines.length)] });
     sfx('join'); buzz(12);
   };
+
+  const submitOdd = async () => {
+    const answer = oddDraft.trim().slice(0, 30);
+    if (!answer || oddBusy) return;
+    setOddBusy(true);
+    const rec = { ...oddRecord, [todayKey]: { prompt: oddPromptFor(todayKey), answer } };
+    saveOddRecord(rec);
+    setOddRecord(rec);
+    setOddDraft('');
+    try {
+      await fetch('/api/odd-question', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ date: todayKey, answer }) });
+      await loadOdd();
+    } catch { /* local save still counts */ }
+    sfx('correct'); buzz(20);
+    setOddBusy(false);
+  };
+
+  const myOddToday = oddRecord[todayKey]?.answer;
+  const myOddYesterday = oddRecord[yesterdayKey]?.answer;
+  const todayCounts: Record<string, number> = oddCounts.today?.counts || {};
+  const todayTotal: number = oddCounts.today?.total || 0;
+  const myTodayCount = myOddToday ? (todayCounts[Object.keys(todayCounts).find((k) => k.toLowerCase() === myOddToday.toLowerCase()) || ''] || 0) : 0;
+  const yCounts: Record<string, number> = oddCounts.yesterday?.counts || {};
+  const yTotal: number = oddCounts.yesterday?.total || 0;
+  const myYCount = myOddYesterday ? (yCounts[Object.keys(yCounts).find((k) => k.toLowerCase() === myOddYesterday.toLowerCase()) || ''] || 0) : 0;
+
+  const castVote = (theme: string) => {
+    setVotePick(theme);
+    try { localStorage.setItem(VOTE_KEY, JSON.stringify({ mondayKey, pick: theme })); } catch { /* ignore */ }
+    sfx('power'); buzz(25);
+  };
+
+  const heroAccessory = holiday ? 'santa' : (profile.hatsUnlocked?.includes('crown') ? 'crown' : profile.accessory);
+  const sulking = !playedToday && profile.streak?.lastPlayedDate && shiftDateKey(profile.streak.lastPlayedDate, 2) < todayKey;
+
+  const menuItem = (label: string, action: () => void) => (
+    <button type="button" className="menu-item" onClick={() => { setMenuOpen(false); action(); }}>{label}</button>
+  );
 
   return (
     <div>
@@ -208,53 +360,85 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
         </div>
       )}
 
-      <main className="home-wrap">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-          <span className="chip" style={{ background: 'var(--butter)' }}>● 2–12 players · no sign-up</span>
-          <label className="chip" style={{ cursor: 'pointer' }}>
-            🌐
-            <select aria-label="Language" value={lang} onChange={(e) => onSaveProfile({ ...profile, settings: { ...profile.settings, language: e.target.value as any } })} style={{ border: 'none', background: 'none', fontWeight: 700, cursor: 'pointer' }}>
-              <option value="en">English</option>
-              <option value="hi">हिन्दी</option>
-              <option value="hinglish">Hinglish</option>
-            </select>
-          </label>
-        </div>
+      {holiday && <SnowLayer />}
 
-        <h1 className="wordmark" aria-label="OFFBEAT">
-          {'OFFBEAT'.split('').map((l, i) => <span key={i} className="wm-letter">{l}</span>)}
-        </h1>
-        <p className="home-tag">{t(lang, 'tagline')}</p>
-
-        <div className="home-stage" aria-hidden="false">
-          <button type="button" className="home-char hc-sit" onClick={() => pokeChar(0)} aria-label="Squarelet says hello">
-            <Character id={0} color={profile.characterId === 0 ? profile.color : '#244BFF'} size={84} mood="nervous" accessory={profile.characterId === 0 ? profile.accessory : undefined} />
-          </button>
-          <button type="button" className="home-char hc-lean" onClick={() => pokeChar(3)} aria-label="Tri says hello">
-            <Character id={3} color="#F33B24" size={76} mood="confident" />
-          </button>
-          <button type="button" className="home-char hc-press" onClick={() => pokeChar(2)} aria-label="Pencillo says hello">
-            <Character id={2} color="#FF91B8" size={72} mood="confident" />
-          </button>
-          <button type="button" className="home-char hc-side" onClick={() => pokeChar(6)} aria-label="Bookworm says hello">
-            <Character id={6} color="#52B86A" size={70} mood="happy" />
-          </button>
-          <button type="button" className="home-char hc-side2" onClick={() => pokeChar(10)} aria-label="Eyeball says hello">
-            <Character id={10} color="#FFDA45" size={66} mood="idle" />
-          </button>
-          {speech && <div className="home-speech" style={{ left: speech.id === 3 ? 'auto' : '12%', right: speech.id === 3 ? '8%' : 'auto', top: 0 }}>{speech.text}</div>}
-        </div>
-
-        <div className="home-actions">
-          <div>
-            <button type="button" className="big-action ba-friends" onClick={() => openIntent('friends')} disabled={busy}>
-              <span className="ba-title">{t(lang, 'playFriends')}</span>
-              <span className="ba-sub">Create a room → get a 6-letter code → share it on WhatsApp. Friends are in within seconds.</span>
+      <main className="home-wrap revamp-home">
+        {/* ---------- top bar ---------- */}
+        <header className="home-topbar">
+          <div className="topbar-left">
+            <button type="button" className="avatar-menu-btn" onClick={() => { setMenuOpen((v) => !v); sfx('click'); }} aria-haspopup="menu" aria-expanded={menuOpen}>
+              <Character id={profile.characterId} color={profile.color} accessory={profile.accessory} size={38} mood="happy" />
+              <span className="avatar-name">{profile.name.trim() || 'Player'}</span>
+              <span aria-hidden>▾</span>
             </button>
-            <p style={{ marginTop: 12 }}><span className="hand-note">psst — tap the characters. they talk.</span></p>
+            {streakNow > 0 && <span className="chip streak-chip" title={`${t(lang, 'bestStreak')} ${profile.streak.best}`}>🔥 {streakNow}</span>}
           </div>
-          <div className="action-stack">
-            <div className="big-action ba-join" style={{ cursor: 'default' }}>
+          <div className="topbar-right">
+            <button type="button" className="icon-btn" aria-label={profile.settings.sound ? 'Mute sound' : 'Unmute sound'}
+              onClick={() => { onSaveProfile({ ...profile, settings: { ...profile.settings, sound: !profile.settings.sound } }); if (!profile.settings.sound) sfx('click'); }}>
+              {profile.settings.sound ? '🔊' : '🔇'}
+            </button>
+            <button type="button" className="icon-btn" aria-label="Settings" onClick={() => onOpenPanel('settings')}>⚙️</button>
+          </div>
+          {menuOpen && (
+            <>
+              <button type="button" className="menu-backdrop" aria-label="Close menu" onClick={() => setMenuOpen(false)} />
+              <nav className="home-menu" aria-label="Player menu">
+                {menuItem('📊 ' + t(lang, 'stats'), () => onOpenPanel('stats'))}
+                {menuItem('🎭 ' + t(lang, 'characters'), () => onOpenPanel('characters'))}
+                {menuItem('📦 Question packs', () => onOpenPanel('packs'))}
+                {menuItem('🛠 Admin & question pool', () => onOpenPanel('admin'))}
+                {menuItem('⚙️ ' + t(lang, 'settings'), () => onOpenPanel('settings'))}
+                <label className="menu-item menu-lang">
+                  🌐 Language
+                  <select aria-label="Language" value={lang} onChange={(e) => onSaveProfile({ ...profile, settings: { ...profile.settings, language: e.target.value as any } })}>
+                    <option value="en">English</option>
+                    <option value="hi">हिन्दी</option>
+                    <option value="hinglish">Hinglish</option>
+                  </select>
+                </label>
+              </nav>
+            </>
+          )}
+        </header>
+
+        {holiday && (
+          <div className="holiday-banner" role="status">
+            <span>🎄 <strong>Holiday Edition!</strong> Santa&apos;s Sack is live until New Year — gifts, coal and emoji carols.</span>
+            <button type="button" className="btn btn-sm btn-vermilion" onClick={() => openIntent('santa')} disabled={busy}>🎅 Play Santa&apos;s Sack</button>
+          </div>
+        )}
+
+        {/* ---------- hero ---------- */}
+        <section className="home-hero">
+          <h1 className="wordmark" aria-label="OFFBEAT">
+            {'OFFBEAT'.split('').map((l, i) => <span key={i} className="wm-letter">{l}</span>)}
+          </h1>
+          <p className="home-tagline">Think different. Beat your friends.</p>
+          <div className="hero-stage" aria-hidden="false">
+            <button type="button" className="home-char bob-a" onClick={() => pokeChar(0)} aria-label="Squarelet says hello">
+              <Character id={0} color={profile.characterId === 0 ? profile.color : '#244BFF'} size={84} mood={sulking ? 'sad' : 'nervous'} accessory={profile.characterId === 0 ? heroAccessory : undefined} />
+            </button>
+            <button type="button" className="home-char bob-b" onClick={() => pokeChar(3)} aria-label="Tri says hello">
+              <Character id={3} color="#F33B24" size={92} mood={playedToday ? 'celebrating' : 'confident'} accessory={holiday ? 'santa' : undefined} />
+            </button>
+            <button type="button" className="home-char bob-c" onClick={() => pokeChar(2)} aria-label="Pencillo says hello">
+              <Character id={2} color="#FF91B8" size={76} mood="confident" />
+            </button>
+            {speech && <div className="home-speech">{speech.text}</div>}
+          </div>
+          <p className="hand-note">psst — tap the characters. they talk.</p>
+        </section>
+
+        {/* ---------- grid: phone = play → odd → streak → headline/wanted → album → classifieds; PC = 3 columns ---------- */}
+        <div className="home-grid">
+          <section className="hg-center" aria-label="Play">
+            <button type="button" className="big-action ba-friends revamp-play" onClick={() => openIntent('friends')} disabled={busy}>
+              <span className="ba-title">{t(lang, 'playFriends')}</span>
+              <span className="ba-sub">Create a room → share the 6-letter code → everyone&apos;s in. No account, no downloads.</span>
+            </button>
+
+            <div className="big-action ba-join revamp-join" >
               <span className="ba-title">{t(lang, 'joinRoom')}</span>
               <div className={`code-boxes ${codeErr ? 'shake' : ''}`} role="group" aria-label="Room code">
                 {code.map((ch, i) => (
@@ -272,24 +456,191 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
                   </span>
                 ))}
               </div>
-              <button type="button" className="btn btn-ink btn-sm" style={{ marginTop: 8, alignSelf: 'flex-start' }} onClick={() => openIntent('join')} disabled={busy}>
+              <button type="button" className="btn btn-ink btn-sm join-btn" onClick={() => openIntent('join')} disabled={busy}>
                 {fullCode.length === 6 ? `Join ${fullCode}` : t(lang, 'joinRoom')}
               </button>
               {codeErr && <span style={{ fontWeight: 700, color: 'var(--vermilion)', fontSize: '.85rem' }}>Enter all 6 characters of the code first.</span>}
             </div>
-            <button type="button" className="big-action ba-daily" onClick={() => openIntent('daily')} disabled={busy}>
-              <span className="ba-title">{t(lang, 'daily')} <span className="mono" style={{ fontSize: '.62em' }}>{dailyLeft}</span></span>
-              <span className="ba-sub">7 questions, same for everyone today. Streaks, bests, bragging rights.</span>
-            </button>
-            <button type="button" className="big-action ba-solo" onClick={() => openIntent('solo')} disabled={busy}>
-              <span className="ba-title">{t(lang, 'solo')}</span>
-              <span className="ba-sub">Practice against clearly-labelled bots. Zero witnesses.</span>
-            </button>
-            <button type="button" className="big-action ba-quick" onClick={() => openIntent('quick')} disabled={busy}>
-              <span className="ba-title">{t(lang, 'quick')}</span>
-              <span className="ba-sub">Jump into an open public room, or start one and wait for a challenger.</span>
-            </button>
-          </div>
+
+            <div className="quick-icons" role="group" aria-label="More ways to play">
+              <button type="button" className="quick-icon daily" onClick={() => openIntent('daily')} disabled={busy}>
+                <span className="qi-emoji" aria-hidden>📅</span>
+                <span className="qi-title">{t(lang, 'daily')}</span>
+                <span className="qi-sub mono">{dailyLeft}</span>
+              </button>
+              <button type="button" className="quick-icon quick" onClick={() => openIntent('quick')} disabled={busy}>
+                <span className="qi-emoji" aria-hidden>⚡</span>
+                <span className="qi-title">{t(lang, 'quick')}</span>
+                <span className="qi-sub">open room → in!</span>
+              </button>
+              <button type="button" className="quick-icon solo" onClick={() => openIntent('solo')} disabled={busy}>
+                <span className="qi-emoji" aria-hidden>🎧</span>
+                <span className="qi-title">{t(lang, 'solo')}</span>
+                <span className="qi-sub">vs labelled bots</span>
+              </button>
+            </div>
+
+            <div className="special-modes">
+              {holiday && (
+                <button type="button" className="btn btn-vermilion" onClick={() => openIntent('santa')} disabled={busy}>🎅 Santa&apos;s Sack (holiday)</button>
+              )}
+              <button type="button" className="btn" onClick={() => openIntent('fake')} disabled={busy}>👺 Fake Friend — spot the saboteur (3+ players)</button>
+              <button type="button" className="btn" disabled={busy} onClick={() => {
+                const seed = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+                setChallengeLink(`${window.location.origin}${window.location.pathname}?challenge=${seed}.mind-wars`);
+                setChallengeCopied(false);
+                sfx('power'); buzz(25);
+              }}>🔗 Challenge Link — same questions, beat my score</button>
+            </div>
+            {challengeLink && (
+              <div className="challenge-link-box" role="status">
+                <input className="input mono" readOnly value={challengeLink} aria-label="Your challenge link" onFocus={(e) => e.target.select()} />
+                <button type="button" className="btn btn-sm btn-cobalt" onClick={async () => {
+                  try { await navigator.clipboard.writeText(challengeLink); setChallengeCopied(true); sfx('correct'); }
+                  catch { setChallengeCopied(false); }
+                }}>{challengeCopied ? 'Copied ✓' : 'Copy link'}</button>
+                <button type="button" className="btn btn-sm btn-vermilion" disabled={busy} onClick={() => {
+                  const seed = challengeLink.split('challenge=')[1]?.split('.')[0];
+                  if (seed) onCreate({ mode: 'mind-wars', rounds: 5, challengeSeed: seed, botsEnabled: true, practiceBots: 2 }, profile);
+                }}>🎮 Play it now</button>
+                <span className="field-hint">Send the link to a friend — they get identical questions and chase your score.</span>
+              </div>
+            )}
+
+            {/* Today's Odd Question */}
+            <section className="paper-card odd-card" aria-label={t(lang, 'oddToday')}>
+              <h2 className="card-title">💬 {t(lang, 'oddToday')}</h2>
+              <p className="odd-prompt display">{oddPromptFor(todayKey)}</p>
+              <p className="field-hint">{t(lang, 'oddSub')}</p>
+              {myOddToday ? (
+                <p role="status" style={{ fontWeight: 700, marginTop: 8 }}>
+                  You said: <span className="mono">“{myOddToday}”</span>
+                  {todayTotal > 0 && myTodayCount > 0 ? ` — ${myTodayCount} of ${todayTotal} on this server said the same.` : todayTotal > 0 ? ' — nobody else has yet. Trendsetter!' : ' — saved! First answer on this server today.'}
+                </p>
+              ) : (
+                <form className="odd-form" onSubmit={(e) => { e.preventDefault(); void submitOdd(); }}>
+                  <input className="input" value={oddDraft} onChange={(e) => setOddDraft(e.target.value)} placeholder="Your one-word-ish answer…" maxLength={30} aria-label="Your odd answer" disabled={oddBusy} />
+                  <button type="submit" className="btn btn-cobalt btn-sm" disabled={oddBusy || !oddDraft.trim()}>{oddBusy ? '…' : 'Say it →'}</button>
+                </form>
+              )}
+              {myOddYesterday && (
+                <p className="field-hint" style={{ marginTop: 8 }}>
+                  Yesterday you said <strong>“{myOddYesterday}”</strong>
+                  {yTotal > 0 ? ` — ${myYCount} of ${yTotal} people on this server said the same.` : ' — nobody else answered it on this server.'}
+                </p>
+              )}
+            </section>
+          </section>
+
+          <aside className="hg-left">
+            {(streakNow > 0 || (profile.streak?.days?.length ?? 0) > 0) && (
+              <section className="paper-card streak-card" aria-label="Streak stamps">
+                <h2 className="card-title">🔥 {streakNow} {t(lang, 'streak')} <span className="field-hint">· {t(lang, 'bestStreak')} {profile.streak.best}</span></h2>
+                <div className="streak-stamps" role="img" aria-label={`Last 7 days: ${stamps.filter((s) => s.inked).length} played`}>
+                  {stamps.map((s) => (
+                    <span key={s.key} className={`stamp ${s.inked ? 'inked' : ''} ${s.today ? 'today' : ''}`} title={s.key}>
+                      <span className="stamp-day">{s.label}</span>
+                      <span className="stamp-mark">{s.inked ? '✓' : '·'}</span>
+                    </span>
+                  ))}
+                </div>
+                {!playedToday && streakNow > 0 && <p className="streak-warn" role="status">⚠️ {t(lang, 'streakWarn')}</p>}
+                {profile.streak.freezeAvailable && <p className="field-hint">🧊 {t(lang, 'freezeReady')} — one missed day forgiven per 7-day run.</p>}
+                {profile.hatsUnlocked?.length > 0 && (
+                  <p className="field-hint">Unlocked hats: {profile.hatsUnlocked.map((h) => STREAK_HATS.find((x) => x.id === h)?.label || h).join(' · ')}</p>
+                )}
+              </section>
+            )}
+
+            {(profile.album?.length ?? 0) > 0 && (
+              <section className="paper-card album-card" aria-label={t(lang, 'album')}>
+                <h2 className="card-title">🏷️ {t(lang, 'album')} <span className="field-hint">({profile.album.length})</span></h2>
+                <p className="field-hint">Answers nobody else in the room gave. Pure, collectible oddness.</p>
+                <div className="sticker-row">
+                  {profile.album.slice(-8).map((st, i) => (
+                    <span key={i} className="sticker" title={`${st.category} · ${new Date(st.at).toLocaleDateString()}`}>{st.text}</span>
+                  ))}
+                </div>
+              </section>
+            )}
+          </aside>
+
+          <aside className="hg-right">
+            {lastMatch && (
+              <section className="paper-card headline-card" aria-label={t(lang, 'headline')}>
+                <h2 className="card-title">📰 {t(lang, 'headline')}</h2>
+                <p className="headline-text display">
+                  {lastMatch.won
+                    ? `“${profile.name.trim() || 'You'} wins ${modeMeta(lastMatch.mode as any).name}!”`
+                    : `“${lastMatch.winnerName || 'Someone'} beats ${profile.name.trim() || 'you'} at ${modeMeta(lastMatch.mode as any).name}.”`}
+                </p>
+                <p className="field-hint">
+                  Room {lastMatch.code} · placed #{lastMatch.place} of {lastMatch.players} · {new Date(lastMatch.at).toLocaleDateString()}
+                </p>
+                <button type="button" className="btn btn-vermilion btn-sm" disabled={busy}
+                  onClick={() => { sfx('click'); onCreate({ mode: lastMatch.mode, rounds: lastMatch.mode === 'santa-sack' ? 8 : 5 }, profile); }}>
+                  ↻ {t(lang, 'rematch')}
+                </button>
+              </section>
+            )}
+
+            {rival && (
+              <section className="paper-card wanted-card" aria-label="Wanted poster">
+                <h2 className="card-title wanted-title">{t(lang, 'wanted')}!</h2>
+                <div className="wanted-body">
+                  <Character id={rival.characterId} color={rival.color} size={92} mood="confident" accessory={holiday ? 'santa' : undefined} />
+                  <div>
+                    <p className="display" style={{ fontSize: '1.15rem', margin: 0 }}>{rival.name}</p>
+                    <p className="field-hint">has beaten you {rival.theyBeatMe}× on this device{profile.settings.humour ? ' · crime: being smug about it' : ''}</p>
+                  </div>
+                </div>
+                <button type="button" className="btn btn-ink btn-sm" disabled={busy}
+                  onClick={() => { sfx('power'); onCreate({ mode: 'mind-wars', rounds: 5 }, profile); }}>
+                  ⚔️ {t(lang, 'challenge')} {rival.name}
+                </button>
+                <p className="field-hint">Creates a room — share the code to issue the challenge.</p>
+              </section>
+            )}
+
+            {openRooms.length > 0 && (
+              <section className="paper-card classifieds" aria-label={t(lang, 'classifieds')}>
+                <h2 className="card-title">🗞️ {t(lang, 'classifieds')}</h2>
+                <ul className="ad-list">
+                  {openRooms.slice(0, 5).map((r: any) => (
+                    <li key={r.code} className="ad-row">
+                      <span className="ad-text">
+                        🏠 <strong>{modeMeta(r.mode)?.name || r.mode}</strong> · {r.players} in{r.daily ? ' · daily' : ''} · code <span className="mono">{r.code}</span>
+                      </span>
+                      <button type="button" className="btn btn-sm btn-cobalt" disabled={busy} onClick={() => {
+                        const arr = r.code.padEnd(6, ' ').split('').slice(0, 6);
+                        setCode(arr.map((c: string) => (c === ' ' ? '' : c)));
+                        setCodeErr(false);
+                        sfx('click'); buzz(15);
+                        setIntent('join');
+                      }}>Join</button>
+                    </li>
+                  ))}
+                </ul>
+                <p className="field-hint">Real open rooms on this server — refreshed every 30 seconds.</p>
+              </section>
+            )}
+
+            {isFriday && (
+              <section className="paper-card vote-card" aria-label={t(lang, 'themeVote')}>
+                <h2 className="card-title">🗳️ {t(lang, 'themeVote')}</h2>
+                <p className="field-hint">Pick next week&apos;s theme (saved on this device — results drop Monday).</p>
+                <div className="theme-row">
+                  {THEMES.map((th) => (
+                    <button key={th} type="button" className={`chip theme-chip ${votePick === th ? 'selected' : ''}`} aria-pressed={votePick === th}
+                      style={votePick === th ? { background: 'var(--butter)' } : undefined} onClick={() => castVote(th)}>
+                      {th}
+                    </button>
+                  ))}
+                </div>
+                {votePick && <p role="status" style={{ fontWeight: 700, marginTop: 8 }}>Your pick: {votePick} ✓</p>}
+              </section>
+            )}
+          </aside>
         </div>
 
         <nav className="home-secondary" aria-label="More">
@@ -300,7 +651,7 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
           <button type="button" className="btn btn-text" onClick={() => onOpenPanel('admin')}>Admin &amp; question pool</button>
           <button type="button" className="btn btn-text" onClick={() => onOpenPanel('settings')}>{t(lang, 'settings')}</button>
         </nav>
-        <p className="footer-note">OFFBEAT · odd answers win · works on budget phones · sound is synthesized live, no downloads</p>
+        <p className="footer-note">OFFBEAT · 2–12 players · no sign-up · works on budget phones · sound is synthesized live, no downloads</p>
       </main>
 
       {intent && (
