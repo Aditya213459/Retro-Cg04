@@ -270,7 +270,7 @@ header {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  padding: 24px var(--edge);
+  padding: calc(24px + env(safe-area-inset-top, 0px)) var(--edge) 24px;
   z-index: 10;
   transition:
     transform 0.44s var(--ease),
@@ -278,7 +278,7 @@ header {
 }
 header.solid {
   background: var(--night);
-  padding-block: 8px;
+  padding-block: calc(8px + env(safe-area-inset-top, 0px)) 8px;
 }
 header.away:not(:focus-within) {
   transform: translateY(-105%);
@@ -979,6 +979,7 @@ dialog {
   width: min(620px, 96vw);
   max-width: 100%;
   max-height: 93dvh;
+  overflow: auto;
   background: var(--night);
   color: var(--ivory);
   color-scheme: dark;
@@ -1102,6 +1103,13 @@ input[type='checkbox'] {
 form > p,
 form > button {
   grid-column: 1/-1;
+}
+/* Narrow screens (phones): stack the two-column enquiry forms so fields stay full-width. */
+@media (max-width: 600px) {
+  form,
+  .fields {
+    grid-template-columns: 1fr;
+  }
 }
 form .text,
 .modal:not(.full *) .text {
@@ -1364,7 +1372,7 @@ nav {
     --base: calc(54px + env(safe-area-inset-bottom));
   }
   header {
-    padding-block: 16px;
+    padding-block: calc(16px + env(safe-area-inset-top, 0px)) 16px;
     grid-template-columns: 1fr auto 1fr;
   }
   .logo {

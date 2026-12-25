@@ -2,6 +2,39 @@
 
 This is a pre-launch concept for the supplied Sector 19 venue. The site builds and runs with all contact destinations empty. The restaurant must approve the listing, photographs and contact details before public use. Start with OWNER-CHECKLIST.md.
 
+## Design refresh
+
+The visual language was audited against a "20 signs a design is AI slop" checklist and stripped of those tells:
+
+- No decorative arrows on every button (only functional carousel/scroll controls remain).
+- No middot separators between words in headings and lists.
+- Fewer eyebrow labels above section headings (one contextual label remains).
+- No cream/beige backgrounds — the palette is dark jade (`#191e1b`) with ivory text and lantern-gold accents.
+- The opening year and other figures stay gated behind `config.js` confirmation, so nothing reads as a made-up stat.
+- Removed the custom cursor dot, magnetic buttons, hover-tilt and cursor-following glow, and the button-press scale.
+
+The dark palette is the default page background. The printed menu (pocket menu dialog) and the photo postcard are the intentional light "paper" exceptions. The primary call-to-action is lantern gold so it stays legible on dark.
+
+## Responsive coverage
+
+The layout adapts across phone, tablet and desktop with fluid units (`clamp`, `vw`, `svh`/`dvh`) rather than fixed sizes, and `overflow-x: clip` prevents horizontal scrolling.
+
+| Range | Behaviour |
+| --- | --- |
+| ≤ 355px / ≤ 380px | Small-phone tweaks (tighter gaps, hero controls) |
+| ≤ 600px | Enquiry forms collapse from two columns to one so fields stay full-width |
+| ≤ 720px | Phone layout: single-column sections, stacked nav, bottom action bar, `21vw` hero type |
+| 721px – 1000px | Tablet / small laptop: two-column sections with reduced padding |
+| ≥ 1000px | Desktop: full two-column editorial grid |
+| Short/landscape (max-height 570px / 450px / 560px) | Compact hero, walk and menu so nothing is cut off |
+
+Device details:
+
+- `viewport-fit=cover` is paired with `env(safe-area-inset-*)` so the fixed header clears the iPhone notch and the bottom action bar clears the home indicator.
+- Enquiry dialogs use `max-height: 93dvh` with `overflow: auto`, so long forms scroll on short/landscape screens instead of clipping the submit button. The printed menu keeps its own internal scroll (`overflow: hidden` on the dialog).
+- Buttons and controls keep a minimum 44px touch target.
+- `prefers-reduced-motion` disables animation and smooth scrolling.
+
 ## See it in a minute
 
 Open Restro-GC04-Preview.html in a full browser. It contains the site, local fonts, scripts and photos in one file. Some phone file viewers disable JavaScript. In that case choose Open with Chrome or use the local server below. For the intro again, use Replay intro in the footer. The standalone copy is for review. Deploy the split build in dist.
