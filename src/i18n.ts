@@ -54,6 +54,19 @@ const DICT: Record<string, Record<Lang, string>> = {
   hotStreak: { en: 'Hot streak!', hi: 'हॉट स्ट्रीक!', hinglish: 'Hot streak!' },
   frozenYou: { en: 'Frozen by Santa!', hi: 'सांता ने जमा दिया!', hinglish: 'Santa ne freeze kar diya!' },
   publicRoom: { en: 'Public room (Quick Match can join)', hi: 'पब्लिक रूम', hinglish: 'Public room' },
+  dailyTop5: { en: "Today's Daily Top 5", hi: 'आज के डेली टॉप 5', hinglish: 'Aaj ke daily top 5' },
+  yourDailyBest: { en: 'Your daily best', hi: 'आपका डेली बेस्ट', hinglish: 'Tumhara daily best' },
+  todayBoard: { en: 'Today on this server', hi: 'आज इस सर्वर पर', hinglish: 'Aaj is server par' },
+  personalBests: { en: 'Personal Bests', hi: 'पर्सनल बेस्ट', hinglish: 'Personal bests' },
+  viewAllBests: { en: 'View all bests', hi: 'सभी बेस्ट देखें', hinglish: 'Saare bests dekho' },
+  weeklyRecap: { en: 'Weekly recap', hi: 'साप्ताहिक सारांश', hinglish: 'Weekly recap' },
+  bestByMode: { en: 'Best score by mode', hi: 'मोड के हिसाब से बेस्ट स्कोर', hinglish: 'Mode-wise best score' },
+  last30: { en: 'Score — last 30 days', hi: 'स्कोर — पिछले 30 दिन', hinglish: 'Score — pichhle 30 din' },
+  fastestCorrect: { en: 'Fastest correct', hi: 'सबसे तेज़ सही जवाब', hinglish: 'Sabse tez sahi jawab' },
+  recentForm: { en: 'Last 5 matches', hi: 'पिछले 5 मैच', hinglish: 'Pichhle 5 matches' },
+  gamesLibrary: { en: 'Game Library', hi: 'गेम लाइब्रेरी', hinglish: 'Game library' },
+  playSolo: { en: 'Play solo', hi: 'सोलो खेलें', hinglish: 'Solo khelo' },
+  darkTheme: { en: 'Evening theme (dark paper)', hi: 'इवनिंग थीम (डार्क)', hinglish: 'Evening theme (dark)' },
 };
 
 export function t(lang: Lang | string | undefined, key: string): string {

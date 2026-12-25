@@ -4,7 +4,7 @@
 
 export interface Settings {
   sound: boolean; volume: number; humour: boolean; vibration: boolean;
-  reducedMotion: boolean; contrast: boolean; textSize: 'm' | 'l' | 'xl';
+  reducedMotion: boolean; contrast: boolean; dark?: boolean; textSize: 'm' | 'l' | 'xl';
   language: 'en' | 'hi' | 'hinglish';
 }
 
@@ -24,6 +24,7 @@ export interface StreakState {
 export interface RivalRecord {
   name: string; characterId: number; color: string;
   theyBeatMe: number; iBeatThem: number; lastAt: number;
+  lastMargin?: number; // their score minus mine in the most recent meeting (+ = they won)
 }
 export interface AlbumSticker { text: string; category: string; at: number }
 export interface LastMatch {
@@ -63,7 +64,7 @@ export const defaultProfile = (): Profile => ({
   title: '', bestByMode: {}, fastestCorrect: null, fastestWeek: null, lastRoom: null,
   settings: {
     sound: true, volume: 0.6, humour: true, vibration: true,
-    reducedMotion: false, contrast: false, textSize: 'm', language: 'en',
+    reducedMotion: false, contrast: false, dark: false, textSize: 'm', language: 'en',
   },
 });
 

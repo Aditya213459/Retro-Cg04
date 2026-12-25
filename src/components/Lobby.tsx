@@ -36,7 +36,8 @@ export default function Lobby({ view, onReady, onSettings, onStart, onLeave, onK
   const isHost = view.hostId === view.youId;
   const lang = view.settings.language || 'en';
   const [qr, setQr] = useState('');
-  const [showQr, setShowQr] = useState(false);
+  const [showQr, setShowQr] = useState(true);
+  const [codeCopied, setCodeCopied] = useState(false);
   const [copied, setCopied] = useState(false);
   const [draft, setDraft] = useState<any>(null);
   const [password, setPassword] = useState('');
@@ -69,6 +70,10 @@ export default function Lobby({ view, onReady, onSettings, onStart, onLeave, onK
   const copyLink = async () => {
     try { await navigator.clipboard.writeText(`${inviteUrl} — code ${view.code}`); setCopied(true); notify('Invite copied — paste it anywhere.', 'good'); setTimeout(() => setCopied(false), 1800); }
     catch { notify(`Invite: ${inviteUrl} (code ${view.code})`, 'info'); }
+  };
+  const copyCodeOnly = async () => {
+    try { await navigator.clipboard.writeText(view.code); setCodeCopied(true); sfx('correct'); setTimeout(() => setCodeCopied(false), 1800); }
+    catch { notify(`Room code: ${view.code}`, 'info'); }
   };
   const nativeShare = async () => {
     const text = `Play OFFBEAT with me! Room code ${view.code}: ${inviteUrl}`;
@@ -118,7 +123,7 @@ export default function Lobby({ view, onReady, onSettings, onStart, onLeave, onK
       <div className="signboard">
         <div>
           <div style={{ fontWeight: 800, fontSize: '.8rem', textTransform: 'uppercase', letterSpacing: '.06em' }}>{t(lang, 'roomCode')} {view.settings.daily ? '· DAILY' : ''}</div>
-          <div className="sign-code">{view.code}</div>
+          <button type="button" className={`sign-code sign-code-btn ${codeCopied ? 'copied' : ''}`} onClick={() => void copyCodeOnly()} title="Tap to copy the room code" aria-label={`Room code ${view.code}. Tap to copy.`}>{codeCopied ? 'COPIED ✓' : view.code}</button>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginLeft: 'auto' }}>
           <button type="button" className="btn btn-ink btn-sm" onClick={copyLink}>{copied ? 'Copied ✓' : t(lang, 'copyInvite')}</button>
@@ -126,7 +131,12 @@ export default function Lobby({ view, onReady, onSettings, onStart, onLeave, onK
           <button type="button" className="btn btn-sm" onClick={nativeShare}>Share…</button>
           <button type="button" className="btn btn-sm" onClick={() => setShowQr((s) => !s)}>{showQr ? 'Hide QR' : 'QR code'}</button>
         </div>
-        {showQr && qr && <div style={{ width: '100%', display: 'flex', justifyContent: 'center' }}><img className="qr-img" src={qr} alt={`QR code for room ${view.code}`} width={210} height={210} /></div>}
+        {showQr && qr && (
+          <div className="qr-wrap">
+            <img className="qr-img" src={qr} alt={`QR code for room ${view.code}`} width={190} height={190} />
+            <span className="field-hint">📱 Friends scan to join instantly — no typing the code.</span>
+          </div>
+        )}
       </div>
 
       <div className="lobby-grid">
@@ -142,7 +152,13 @@ export default function Lobby({ view, onReady, onSettings, onStart, onLeave, onK
                       <button type="button" className="kick-btn" aria-label={`Remove ${p.name}`} onClick={() => onKick(p.id)}>×</button>
                     )}
                     {p.ready && <span className="ready-sign">ready!</span>}
-                    <Character id={p.characterId} color={p.color} accessory={p.accessory} size={82} mood={mood as any} />
+                    {p.id === view.youId ? (
+                      <button type="button" className="seat-char-btn" onClick={() => onReaction('fire')} title="Tap to emote 🔥" aria-label="Tap your character to emote">
+                        <Character id={p.characterId} color={p.color} accessory={p.accessory} size={82} mood={mood as any} />
+                      </button>
+                    ) : (
+                      <Character id={p.characterId} color={p.color} accessory={p.accessory} size={82} mood={mood as any} />
+                    )}
                     <div className="seat-name">{p.name}{p.id === view.hostId ? ' ★host' : ''}{p.id === view.youId ? ' (you)' : ''}{p.title ? <div className="seat-title">{p.title}</div> : null}</div>
                     <div style={{ fontSize: '.68rem', fontWeight: 700, opacity: .75 }}>
                       {p.isBot ? 'practice bot' : !p.connected ? 'reconnecting…' : p.ready ? 'READY' : 'not ready'}
@@ -202,6 +218,12 @@ export default function Lobby({ view, onReady, onSettings, onStart, onLeave, onK
             </div>
             {isHost && draft ? (
               <div>
+                <div className="mode-pace" role="group" aria-label="Pace">
+                  <button type="button" className={`chip ${draft.difficulty === 1 ? 'selected' : ''}`} style={draft.difficulty === 1 ? { background: 'var(--butter)' } : undefined}
+                    onClick={() => setDraft({ ...draft, difficulty: 1, durationSec: null })}>😌 Casual — easy + full time</button>
+                  <button type="button" className={`chip ${draft.difficulty === 3 ? 'selected' : ''}`} style={draft.difficulty === 3 ? { background: 'var(--butter)' } : undefined}
+                    onClick={() => { const md = MODES.find((m) => m.id === draft.mode); setDraft({ ...draft, difficulty: 3, durationSec: Math.max(10, (md?.duration || 20) - 8) }); }}>🌶️ Spicy — hard + less time</button>
+                </div>
                 <div className="settings-grid">
                   <div className="field">
                     <label htmlFor="set-mode">Mode</label>
@@ -239,6 +261,13 @@ export default function Lobby({ view, onReady, onSettings, onStart, onLeave, onK
                     </select>
                   </div>
                 </div>
+                <div className="field">
+                  <label htmlFor="set-botskill">Bot skill <span className="field-hint">(practice bots only)</span></label>
+                  <select id="set-botskill" className="select" value={draft.botSkill || 'spicy'} onChange={(e) => setDraft({ ...draft, botSkill: e.target.value })}>
+                    <option value="easy">Easy-going bots 😌</option>
+                    <option value="spicy">Spicy bots 🌶️</option>
+                  </select>
+                </div>
                 <Toggle label="Power-ups (Double, Hint, Shield…)" on={draft.powerupsEnabled} onChange={(v) => setDraft({ ...draft, powerupsEnabled: v })} />
                 <Toggle label="Allow spectators" on={draft.spectatorsAllowed} onChange={(v) => setDraft({ ...draft, spectatorsAllowed: v })} />
                 <Toggle label="Allow late joining (as spectator first)" on={draft.allowLateJoin} onChange={(v) => setDraft({ ...draft, allowLateJoin: v })} />
@@ -262,6 +291,7 @@ export default function Lobby({ view, onReady, onSettings, onStart, onLeave, onK
                 <dt style={{ fontWeight: 800 }}>Power-ups</dt><dd style={{ margin: 0 }}>{view.settings.powerupsEnabled ? 'On' : 'Off'}</dd>
                 <dt style={{ fontWeight: 800 }}>Public room</dt><dd style={{ margin: 0 }}>{view.settings.publicRoom ? 'Yes — Quick Match can join' : 'No'}</dd>
                 <dt style={{ fontWeight: 800 }}>Steal / wagers</dt><dd style={{ margin: 0 }}>{view.settings.stealEnabled !== false ? 'Steal on' : 'Steal off'} · {view.settings.wagersEnabled !== false ? 'Wagers on' : 'Wagers off'}</dd>
+                <dt style={{ fontWeight: 800 }}>Pace</dt><dd style={{ margin: 0 }}>{view.settings.difficulty === 1 ? '😌 Casual' : view.settings.difficulty === 3 ? '🌶️ Spicy' : 'Classic'} · bots {view.settings.botSkill === 'easy' ? 'easy-going' : 'spicy'}</dd>
                 <dt style={{ fontWeight: 800 }}>Spectators</dt><dd style={{ margin: 0 }}>{spectators.length ? spectators.map((s: any) => s.name).join(', ') : 'none yet'}</dd>
               </dl>
             )}

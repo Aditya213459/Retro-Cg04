@@ -59,7 +59,7 @@ const VALID_MODES: ModeId[] = [
 ];
 
 interface Settings {
-  mode: ModeId; rounds: number; durationSec: number | null; difficulty: number;
+  mode: ModeId; rounds: number; durationSec: number | null; difficulty: number; botSkill: string;
   maxPlayers: number; spectatorsAllowed: boolean; powerupsEnabled: boolean;
   botsEnabled: boolean; allowLateJoin: boolean; locked: boolean; hasPassword: boolean;
   passwordHash?: string; familyFriendly: boolean; finalMultiplier: number;
@@ -74,6 +74,7 @@ const defaultSettings = (partial: any = {}): Settings => ({
   rounds: clamp(Math.round(partial.rounds ?? 10), 1, 20),
   durationSec: partial.durationSec ? clamp(Math.round(partial.durationSec), 5, 120) : null,
   difficulty: clamp(Math.round(partial.difficulty ?? 2), 1, 3),
+  botSkill: partial.botSkill === 'easy' ? 'easy' : 'spicy',
   maxPlayers: clamp(Math.round(partial.maxPlayers ?? 12), 2, 12),
   spectatorsAllowed: partial.spectatorsAllowed !== false,
   powerupsEnabled: partial.powerupsEnabled !== false,
@@ -1315,7 +1316,8 @@ function botDelay() { return 2500 + Math.random() * 5000; }
 
 function botGuessFor(room: Room, m: any, p: Player, q: Question, rs: any): any {
   const rng = Math.random;
-  const skill = 0.65;
+  const easy = (room.settings as any).botSkill === 'easy';
+  const skill = easy ? 0.38 : 0.65;
   switch (q.mode) {
     case 'odd-mind': {
       const valid = q.valid!;
@@ -1324,7 +1326,7 @@ function botGuessFor(room: Room, m: any, p: Player, q: Question, rs: any): any {
     case 'brain-bridge':
       return rng() < skill ? pick(q.accepted!) : pick(['Banana', 'Mirror', 'Window', 'Pizza', 'Guitar']);
     case 'estimate': {
-      const factor = 0.65 + rng() * 0.8;
+      const factor = easy ? 0.45 + rng() * 1.25 : 0.65 + rng() * 0.8;
       return Math.round(q.numericAnswer! * factor * 100) / 100;
     }
     case 'bluff':
@@ -2118,6 +2120,7 @@ app.get('/api/stats', (_req, res) => {
     rooms: [...rooms.values()].filter((r) => r.status === 'lobby' && r.settings.publicRoom).slice(0, 20).map((r) => ({
       code: r.code, status: r.status, mode: r.settings.mode,
       players: [...r.players.values()].filter((p) => !p.isSpectator).length,
+      maxPlayers: r.settings.maxPlayers,
       spectators: [...r.players.values()].filter((p) => p.isSpectator).length,
       createdAt: r.createdAt, daily: r.settings.daily,
     })),

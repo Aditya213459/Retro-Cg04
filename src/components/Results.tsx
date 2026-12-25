@@ -3,6 +3,8 @@ import gsap from 'gsap';
 import Character from './Characters';
 import { MICROCOPY, pickLine } from '../i18n';
 import { sfx } from '../audio';
+import { modeMeta } from '../../shared/questions';
+import { tierForScore } from '../progression';
 
 interface Props {
   view: any;
@@ -12,6 +14,9 @@ interface Props {
   onLeave: () => void;
   notify: (text: string, kind?: string) => void;
   pbInfo?: { oldScore: number; newScore: number; mode: string } | null;
+  milestoneInfo?: { streak: number; hats: string[] } | null;
+  rivalNames?: string[];
+  myBests?: Record<string, { score: number; at: number }>;
 }
 
 interface Derived {
@@ -19,6 +24,9 @@ interface Derived {
   awards: { title: string; playerId: string; name: string; detail: string }[];
   closestFinish: number; biggestComeback: { name: string; amount: number } | null;
   fastest: { name: string; ms: number } | null; mostUnique: { name: string; count: number } | null;
+  mvp: { name: string; detail: string } | null;
+  mostAccurate: { name: string; detail: string } | null;
+  clutch: { name: string; detail: string } | null;
 }
 
 function derive(results: any): Derived {
@@ -104,8 +112,35 @@ function derive(results: any): Derived {
   const accidental = uniqueCounts.find(([pid]) => pid !== winner?.id) || uniqueCounts[0];
   if (accidental) award('Accidentally Brilliant', accidental[0], 'uniquely correct when it mattered');
 
+  const statFor = (pid: string) => {
+    const es = allEntries.filter((e) => e.playerId === pid);
+    const st = standings.find((x: any) => x.id === pid);
+    return {
+      correct: es.filter((e) => e.correct).length,
+      answers: es.filter((e) => e.answer && !String(e.answer).startsWith('(no')).length,
+      uniques: st?.stats?.uniques || 0,
+      points: st?.score || 0,
+    };
+  };
+  const mvpCand = standings.filter((x: any) => !x.isSpectator)
+    .map((x: any) => { const st = statFor(x.id); return { name: x.name, value: st.points + st.correct * 15 + st.uniques * 25, detail: `${st.points} pts · ${st.correct} correct · ${st.uniques} unique` }; })
+    .sort((a: any, b: any) => b.value - a.value)[0];
+  const accCand = standings.filter((x: any) => !x.isSpectator)
+    .map((x: any) => { const st = statFor(x.id); return { name: x.name, answers: st.answers, correct: st.correct, pct: st.answers ? Math.round((st.correct / st.answers) * 100) : 0 }; })
+    .filter((c: any) => c.answers >= 3)
+    .sort((a: any, b: any) => b.pct - a.pct || b.correct - a.correct)[0];
+  const lastRound = history[history.length - 1];
+  const wagerWin = allEntries.find((e) => (e.wagerDelta || 0) > 0);
+  const lastTop = lastRound ? [...(lastRound.entries || [])].sort((a: any, b: any) => (b.points || 0) - (a.points || 0))[0] : null;
+  const clutch = wagerWin
+    ? { name: nameOf(wagerWin.playerId), detail: `won the finale wager +${wagerWin.wagerDelta}` }
+    : (lastTop && (lastTop.points || 0) > 0 ? { name: nameOf(lastTop.playerId), detail: `top-scored the final round (+${lastTop.points})` } : null);
+
   return {
     headline, dek, awards, closestFinish, biggestComeback,
+    mvp: mvpCand ? { name: mvpCand.name, detail: mvpCand.detail } : null,
+    mostAccurate: accCand ? { name: accCand.name, detail: `${accCand.pct}% · ${accCand.correct}/${accCand.answers} correct` } : null,
+    clutch,
     fastest: fastestCorrect ? { name: nameOf(fastestCorrect.playerId), ms: fastestCorrect.elapsedMs } : null,
     mostUnique: uniqueCounts[0] ? { name: nameOf(uniqueCounts[0][0]), count: uniqueCounts[0][1] } : null,
   };
@@ -124,7 +159,7 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number)
   return lines;
 }
 
-export default function Results({ view, humour, onRematch, onBackLobby, onLeave, notify, pbInfo }: Props) {
+export default function Results({ view, humour, onRematch, onBackLobby, onLeave, notify, pbInfo, milestoneInfo, rivalNames, myBests }: Props) {
   const results = view.results || view.match?.results;
   const ref = useRef<HTMLDivElement>(null);
   const [includeAnswers, setIncludeAnswers] = useState(false);
@@ -151,6 +186,29 @@ export default function Results({ view, humour, onRematch, onBackLobby, onLeave,
   const contenders = standings.filter((s: any) => !s.isSpectator);
   const winner = contenders[0];
   const isHost = view.hostId === view.youId;
+  const chartColors = ['#F33B24', '#244BFF', '#52B86A', '#FF91B8', '#B8860B', '#171717'];
+  const chartSeries = contenders.slice(0, 6).map((pl: any, ci: number) => {
+    let run = 0;
+    const pts = [0];
+    for (const r of results.history || []) {
+      const e = (r.entries || []).find((x: any) => x.playerId === pl.id);
+      run += e?.points || 0;
+      pts.push(run);
+    }
+    return { player: pl, color: chartColors[ci % chartColors.length], pts };
+  });
+  const chartMax = Math.max(1, ...chartSeries.flatMap((c: any) => c.pts));
+  const chartPoint = (rnd: number, val: number, total: number) => `${Math.round(20 + (rnd / Math.max(1, total)) * 560)},${Math.round(168 - (val / chartMax) * 142)}`;
+  const nextReward = (() => {
+    const mode = results.mode || view.settings?.mode || 'mind-wars';
+    const best = myBests?.[mode]?.score || 0;
+    const name = modeMeta(mode as any)?.name || mode;
+    if (!best) return `🎯 Set your first score in ${name} — every legend starts at zero.`;
+    const next = [150, 400, 650, 900].find((th) => best < th);
+    if (!next) return `💎 Diamond tier in ${name} — now defend the crown!`;
+    const tier = tierForScore(next);
+    return `🎯 ${next - best} pts to ${tier.icon} ${tier.label} in ${name} — one more match?`;
+  })();
 
   const summaryText = () => {
     const podium = contenders.slice(0, 3).map((s: any, i: number) => `${i + 1}. ${s.name} — ${s.score}pts`).join('\n');
@@ -232,9 +290,20 @@ export default function Results({ view, humour, onRematch, onBackLobby, onLeave,
           <div className="nm-name">The OFFBEAT Times</div>
           <div className="nm-sub"><span>{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span><span>Vol. 1 · No. {results.roundsPlayed || results.history.length}</span><span>Price: one rematch</span></div>
         </div>
-        {pbInfo && (
-          <div className="pb-stamp" role="status">🏆 NEW PERSONAL BEST! <span className="mono">{pbInfo.oldScore} → {pbInfo.newScore}</span></div>
-        )}
+        <div className="event-stamps">
+          {pbInfo && (
+            <div className="pb-stamp" role="status">🏆 NEW PERSONAL BEST! <span className="mono">{pbInfo.oldScore} → {pbInfo.newScore}</span></div>
+          )}
+          {milestoneInfo && (
+            <div className="event-stamp stamp-streak" role="status">🔥 {milestoneInfo.streak}-DAY STREAK{milestoneInfo.hats.length ? ` · 🎩 ${milestoneInfo.hats.join(', ')}` : ''}</div>
+          )}
+          {results.daily && !view.dailyPractice && <div className="event-stamp stamp-daily" role="status">📅 STREAK SAVED ✓</div>}
+          {results.daily && view.dailyPractice && <div className="event-stamp stamp-practice" role="status">🧪 DAILY PRACTICE — streak safe, score unofficial</div>}
+          {contenders.length > 1 && d.closestFinish === 0 && <div className="event-stamp stamp-photo" role="status">🤝 DEAD HEAT AT THE TOP!</div>}
+          {contenders.length > 1 && d.closestFinish > 0 && d.closestFinish < 50 && (
+            <div className="event-stamp stamp-photo" role="status">🏁 PHOTO FINISH — won by {d.closestFinish} pts!</div>
+          )}
+        </div>
         <h1 className="news-headline">{d.headline}</h1>
         <p className="news-dek">{d.dek}</p>
 
@@ -243,7 +312,27 @@ export default function Results({ view, humour, onRematch, onBackLobby, onLeave,
           {d.biggestComeback && <div className="stat-box"><div className="sb-v">−{d.biggestComeback.amount}</div><div className="sb-l">{d.biggestComeback.name}’s comeback</div></div>}
           {d.fastest && <div className="stat-box"><div className="sb-v">{(d.fastest.ms / 1000).toFixed(1)}s</div><div className="sb-l">Fastest correct · {d.fastest.name}</div></div>}
           {d.mostUnique && <div className="stat-box"><div className="sb-v">{d.mostUnique.count}</div><div className="sb-l">Unique answers · {d.mostUnique.name}</div></div>}
+          {d.mvp && <div className="stat-box"><div className="sb-v">⭐ MVP</div><div className="sb-l">{d.mvp.name} — {d.mvp.detail}</div></div>}
+          {d.mostAccurate && <div className="stat-box"><div className="sb-v">🎯 Sharpest</div><div className="sb-l">{d.mostAccurate.name} — {d.mostAccurate.detail}</div></div>}
+          {d.clutch && <div className="stat-box"><div className="sb-v">🧊 Clutch</div><div className="sb-l">{d.clutch.name} — {d.clutch.detail}</div></div>}
         </div>
+
+        {contenders.length > 1 && (
+          <div className="podium" aria-label="Podium">
+            {[1, 0, 2].map((idx) => {
+              const pl = contenders[idx];
+              if (!pl) return null;
+              return (
+                <div key={pl.id} className={`podium-slot place-${idx + 1}`}>
+                  <Character id={pl.characterId} color={pl.color} size={idx === 0 ? 104 : 82} mood={idx === 0 ? 'celebrating' : 'happy'} accessory={idx === 0 ? 'crown' : undefined} />
+                  <div className="podium-name">{['🥇', '🥈', '🥉'][idx]} {pl.name}</div>
+                  <div className="mono podium-score">{pl.score} pts</div>
+                  <div className="podium-step" />
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         <div className="news-cols">
           <div>
@@ -285,6 +374,23 @@ export default function Results({ view, humour, onRematch, onBackLobby, onLeave,
           </div>
         </div>
 
+        {chartSeries.length > 1 && (results.history || []).length > 1 && (
+          <div className="news-chart">
+            <h3 className="display" style={{ margin: '22px 0 6px' }}>📈 Score race — round by round</h3>
+            <svg viewBox="0 0 600 190" className="chart-svg" role="img" aria-label="Cumulative score by round">
+              {[0.25, 0.5, 0.75, 1].map((f) => <line key={f} x1={20} x2={580} y1={168 - f * 142} y2={168 - f * 142} stroke="#171717" strokeOpacity={0.14} strokeDasharray="4 4" />)}
+              {chartSeries.map((c: any) => (
+                <polyline key={c.player.id} points={c.pts.map((v: number, i: number) => chartPoint(i, v, results.history.length)).join(' ')} fill="none" stroke={c.color} strokeWidth={3.5} strokeLinejoin="round" strokeLinecap="round" />
+              ))}
+            </svg>
+            <div className="chart-legend">
+              {chartSeries.map((c: any) => (
+                <span key={c.player.id} className="chart-chip"><i style={{ background: c.color }} />{c.player.name} · {c.player.score}</span>
+              ))}
+            </div>
+          </div>
+        )}
+
         <details style={{ marginTop: 22 }}>
           <summary style={{ fontWeight: 800, cursor: 'pointer' }}>Round-by-round breakdown ({results.history.length} rounds)</summary>
           {results.history.map((r: any) => (
@@ -301,6 +407,8 @@ export default function Results({ view, humour, onRematch, onBackLobby, onLeave,
         </details>
       </div>
 
+      <p className="next-reward" role="status">{nextReward}</p>
+
       <div className="paper-card" style={{ padding: 18, marginTop: 22 }}>
         <h3 className="display" style={{ margin: '0 0 10px' }}>Share this match</h3>
         <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontWeight: 600, marginBottom: 12 }}>
@@ -312,11 +420,16 @@ export default function Results({ view, humour, onRematch, onBackLobby, onLeave,
           <button type="button" className="btn" onClick={() => downloadImage('square')}>Square image</button>
           <a className="btn btn-grass" style={{ textDecoration: 'none' }} target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(summaryText() + `\nPlay OFFBEAT: ${window.location.origin}/?room=${view.code}`)}`}>WhatsApp</a>
           <button type="button" className="btn btn-cobalt" onClick={copySummary}>Copy summary</button>
+          <button type="button" className="btn btn-ink" onClick={async () => {
+            if (navigator.share) { try { await navigator.share({ title: 'OFFBEAT Times', text: summaryText() }); } catch { /* cancelled */ } }
+            else void copySummary();
+          }}>📤 Share…</button>
+          <a className="btn" style={{ textDecoration: 'none' }} target="_blank" rel="noreferrer" href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(summaryText())}`}>Post to X</a>
         </div>
       </div>
 
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 18, justifyContent: 'center' }}>
-        <button type="button" className="btn btn-vermilion" onClick={onRematch}>{isHost ? 'Rematch — settle this properly' : 'Rematch (host calls it)'}</button>
+        <button type="button" className="btn btn-vermilion" onClick={onRematch}>{isHost ? (winner && (rivalNames || []).includes(winner.name) ? `⚔️ Rematch — beat ${winner.name} back!` : 'Rematch — settle this properly') : 'Rematch (host calls it)'}</button>
         <button type="button" className="btn" onClick={onBackLobby}>Back to lobby</button>
         <button type="button" className="btn btn-text" onClick={onLeave}>Leave room</button>
       </div>

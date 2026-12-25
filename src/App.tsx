@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import Home from './components/Home';
 import Lobby from './components/Lobby';
 import GameScreen from './components/GameScreen';
-import Results from './components/Results';
-import Panels, { type PanelKind } from './components/Panels';
+import type { PanelKind } from './components/Panels';
+const Results = lazy(() => import('./components/Results'));
+const Panels = lazy(() => import('./components/Panels'));
 import Character from './components/Characters';
 import {
   loadProfile, saveProfile, computeAchievements, ACHIEVEMENTS,
@@ -17,6 +18,20 @@ interface Toast { id: number; text: string; kind: string }
 interface FloatReaction { id: number; text: string; left: number; characterId: number }
 
 const SESSION_KEY = 'offbeat-session-v1';
+
+function ConfettiBurst() {
+  const pieces = useMemo(() => Array.from({ length: 42 }, (_, i) => ({
+    left: (i * 97.3) % 100, delay: (i % 14) * 0.09, dur: 2.1 + (i % 7) * 0.25,
+    size: 6 + (i % 5) * 3, color: ['#F33B24', '#244BFF', '#FFDA45', '#52B86A', '#FF91B8'][i % 5],
+  })), []);
+  return (
+    <div className="confetti-layer" aria-hidden="true">
+      {pieces.map((pc, i) => (
+        <span key={i} className="confetti-piece" style={{ left: `${pc.left}%`, background: pc.color, width: pc.size, height: Math.round(pc.size * 0.55), animationDelay: `${pc.delay}s`, animationDuration: `${pc.dur}s` }} />
+      ))}
+    </div>
+  );
+}
 
 export default function App() {
   const [profile, setProfile] = useState<Profile>(() => loadProfile());
@@ -33,6 +48,11 @@ export default function App() {
   const [milestone, setMilestone] = useState<{ streak: number; hats: string[] } | null>(null);
   const [pbInfo, setPbInfo] = useState<{ oldScore: number; newScore: number; mode: string } | null>(null);
   const [stickerPack, setStickerPack] = useState<{ text: string; category: string } | null>(null);
+  const [milestoneInfo, setMilestoneInfo] = useState<{ streak: number; hats: string[] } | null>(null);
+  const [offline, setOffline] = useState(false);
+  const [installPrompt, setInstallPrompt] = useState<any>(null);
+  const [confettiKey, setConfettiKey] = useState(0);
+  const [challengeTop, setChallengeTop] = useState<any[]>([]);
   const [inviteCode] = useState(() => new URLSearchParams(window.location.search).get('room')?.toUpperCase() || '');
   const [challenge, setChallenge] = useState<{ seed: string; mode: string } | null>(() => {
     const raw = new URLSearchParams(window.location.search).get('challenge');
@@ -48,6 +68,7 @@ export default function App() {
   const powerupsUsedRef = useRef<Set<string>>(new Set());
   // Server-clock offset: phones with skewed clocks still see true countdowns.
   const clockOffsetRef = useRef(0);
+  const wasOfflineRef = useRef(false);
   const serverNow = useCallback(() => Date.now() + clockOffsetRef.current, []);
 
   const notify = useCallback((text: string, kind = 'info') => {
@@ -90,7 +111,10 @@ export default function App() {
       setView(null);
     });
     const bootTimer = setTimeout(() => setBooted(true), 2600);
+    socket.on('disconnect', () => { setOffline(true); wasOfflineRef.current = true; });
     socket.on('connect', () => {
+      setOffline(false);
+      if (wasOfflineRef.current) { wasOfflineRef.current = false; notify('Back online — your room seat is saved.', 'good'); }
       setTimeout(() => setBooted(true), 700);
       try {
         const raw = sessionStorage.getItem(SESSION_KEY);
@@ -181,6 +205,7 @@ export default function App() {
     const signature = [view.code, (results.history || []).length, results.standings.map((s: any) => `${s.id}:${s.score}`).join(',')].join('|');
     if (savedMatchRef.current === signature) return;
     savedMatchRef.current = signature;
+    setPbInfo(null); setMilestoneInfo(null);
 
     const meId = view.youId;
     const meStanding = results.standings.find((s: any) => s.id === meId);
@@ -253,7 +278,7 @@ export default function App() {
       const key = String(s.name || 'Player').toLowerCase();
       const prevR = rivals[key] || { name: s.name, characterId: s.characterId, color: s.color, theyBeatMe: 0, iBeatThem: 0, lastAt: 0 };
       rivals[key] = {
-        ...prevR, characterId: s.characterId, color: s.color, lastAt: Date.now(),
+        ...prevR, characterId: s.characterId, color: s.color, lastAt: Date.now(), lastMargin: s.score - meStanding.score,
         theyBeatMe: prevR.theyBeatMe + (s.score > meStanding.score ? 1 : 0),
         iBeatThem: prevR.iBeatThem + (meStanding.score > s.score ? 1 : 0),
       };
@@ -318,8 +343,10 @@ export default function App() {
     const fresh = next.achievements.filter((id) => !before.has(id));
     updateProfile(next);
     if (isPB) setPbInfo({ oldScore: oldBest, newScore: meStanding.score, mode: modeKey });
+    if (won || isPB) setConfettiKey(Date.now());
     if ((streak.current !== p.streak.current && [3, 7, 14, 30, 100].includes(streak.current)) || newHatLines.length) {
       setMilestone({ streak: streak.current, hats: newHatLines });
+      setMilestoneInfo({ streak: streak.current, hats: newHatLines });
     }
     if (won && newStickers.length) setStickerPack(newStickers[newStickers.length - 1]);
     // Daily leaderboard: post to today's IST daily seed so Home can show the Top 5.
@@ -353,6 +380,28 @@ export default function App() {
   }, [view?.results]);
 
   useEffect(() => {
+    const h = (e: any) => { e.preventDefault(); setInstallPrompt(e); };
+    window.addEventListener('beforeinstallprompt', h);
+    return () => window.removeEventListener('beforeinstallprompt', h);
+  }, []);
+
+  useEffect(() => {
+    if (!challenge?.seed) { setChallengeTop([]); return; }
+    let alive = true;
+    fetch(`/api/challenge/scores?seed=${encodeURIComponent(challenge.seed)}`)
+      .then((r) => r.json())
+      .then((j) => { if (alive && Array.isArray(j?.scores)) setChallengeTop(j.scores); })
+      .catch(() => { /* offline */ });
+    return () => { alive = false; };
+  }, [challenge?.seed]);
+
+  const installApp = async () => {
+    if (!installPrompt) return;
+    try { installPrompt.prompt(); await installPrompt.userChoice; } catch { /* dismissed */ }
+    setInstallPrompt(null);
+  };
+
+  useEffect(() => {
     if (!booted || bootGone) return;
     const t = setTimeout(() => setBootGone(true), 550);
     return () => clearTimeout(t);
@@ -362,6 +411,7 @@ export default function App() {
     `ts-${profile.settings.textSize}`,
     profile.settings.contrast ? 'contrast' : '',
     profile.settings.reducedMotion ? 'rm' : '',
+    (profile.settings as any).dark ? 'dark-paper' : '',
   ].filter(Boolean).join(' ');
 
   const inRoom = !!view;
@@ -377,7 +427,11 @@ export default function App() {
           <span className="chip mono" aria-label={`Room ${view.code}`}>ROOM {view.code}</span>
           {view.settings.daily && <span className="chip" style={{ background: 'var(--butter)' }}>DAILY</span>}
           {profile.title && <span className="chip title-chip">{profile.title}</span>}
-          <span className="conn-dot chip" style={{ background: 'var(--grass)' }}>● connected</span>
+          <span className="conn-dot chip" style={{ background: offline ? 'var(--vermilion)' : 'var(--grass)', color: offline ? '#fff' : '' }}>{offline ? '● reconnecting…' : '● connected'}</span>
+          <button type="button" className="icon-btn topbar-sound" aria-label={profile.settings.sound ? 'Mute sound' : 'Unmute sound'}
+            onClick={() => { updateProfile({ ...profile, settings: { ...profile.settings, sound: !profile.settings.sound } }); if (!profile.settings.sound) sfx('click'); }}>
+            {profile.settings.sound ? '🔊' : '🔇'}
+          </button>
         </header>
       )}
 
@@ -386,6 +440,9 @@ export default function App() {
           <div className="paper-card" style={{ padding: '12px 18px', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }} role="status">
             <Character id={9} color="#F33B24" size={44} mood="confident" />
             <span style={{ fontWeight: 700 }}>🔗 A friend challenged you — same questions, same chaos. Beat their score!</span>
+            {challengeTop.length > 0 && (
+              <span className="challenge-top" role="status">🏆 Top scores: {challengeTop.slice(0, 3).map((r: any) => `${r.name} ${r.score}`).join(' · ')}</span>
+            )}
             <button type="button" className="btn btn-sm btn-vermilion" onClick={async () => {
               const seed = challenge.seed;
               setChallenge(null);
@@ -412,6 +469,20 @@ export default function App() {
         </div>
       )}
 
+      {offline && (
+        <div className="offline-banner" role="alert">📡 Connection lost — reconnecting… your room seat auto-resumes when you are back.</div>
+      )}
+
+      {!inRoom && installPrompt && (
+        <div style={{ display: 'flex', justifyContent: 'center', padding: '12px 16px 0' }}>
+          <div className="paper-card install-banner" role="status">
+            <span>📱 <strong>Add OFFBEAT to your home screen</strong> — full-screen, one tap to play.</span>
+            <button type="button" className="btn btn-sm btn-vermilion" onClick={() => void installApp()}>Install</button>
+            <button type="button" className="btn btn-sm btn-text" onClick={() => setInstallPrompt(null)}>Not now</button>
+          </div>
+        </div>
+      )}
+
       {!bootGone && (
         <div className={`loading-screen ${booted ? 'fade-out' : ''}`} role="status" aria-label="Loading OFFBEAT">
           <div className="load-word" aria-hidden="true">{'OFFBEAT'.split('').map((l, i) => <span key={i} style={{ animationDelay: `${i * 0.12}s` }}>{l}</span>)}</div>
@@ -431,6 +502,8 @@ export default function App() {
           ))}
         </div>
       )}
+
+      {confettiKey > 0 && <ConfettiBurst key={confettiKey} />}
 
       {milestone && (
         <div className="modal-backdrop stamp-backdrop" onClick={() => setMilestone(null)} role="presentation">
@@ -461,7 +534,7 @@ export default function App() {
           profile={profile}
           onSaveProfile={updateProfile}
           busy={busy}
-          onCreate={(settings, prof) => void createFlow(settings, prof)}
+          onCreate={(settings, prof, auto) => void createFlow(settings, prof, auto)}
           onJoin={(code, password, prof) => void joinFlow(code, password, prof)}
           onQuick={(prof) => void quickFlow(prof)}
           onDaily={(prof) => void createFlow({ mode: 'mind-wars', rounds: 7, daily: true }, prof, true)}
@@ -510,6 +583,7 @@ export default function App() {
       )}
 
       {inRoom && view.status === 'finished' && (
+        <Suspense fallback={<div className="panel-loading">Printing the newspaper…</div>}>
         <Results
           view={view}
           humour={profile.settings.humour}
@@ -518,10 +592,15 @@ export default function App() {
           onBackLobby={async () => { const r = await emitAck('backToLobby', {}); if (r?.ok === false) notify(r.error, 'bad'); }}
           onLeave={() => void leaveFlow()}
           pbInfo={pbInfo}
+          milestoneInfo={milestoneInfo}
+          rivalNames={Object.values(profile.rivals || {}).filter((r) => r.theyBeatMe > r.iBeatThem).map((r) => r.name)}
+          myBests={profile.bestByMode || {}}
         />
+        </Suspense>
       )}
 
       {panel && (
+        <Suspense fallback={<div className="panel-loading">Loading…</div>}>
         <Panels
           kind={panel}
           profile={profile}
@@ -530,6 +609,7 @@ export default function App() {
           notify={notify}
           onPlayPack={(pack) => { void createFlow({ mode: 'mind-wars', rounds: Math.min(10, pack.questions.length || 5), customPack: pack }, undefined, false); }}
         />
+        </Suspense>
       )}
 
       <div className="float-reactions" aria-hidden="true">

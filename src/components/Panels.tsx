@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Character, { CHARACTER_META } from './Characters';
 import {
   ACHIEVEMENTS, levelFromXp, xpForLevel, overallBest, tierForScore, albumRarity,
-  earnedTitles, TITLES, STREAK_HATS, type Profile,
+  earnedTitles, TITLES, STREAK_HATS, istDateKey, type Profile,
 } from '../progression';
 import { MODES, buildQuestion, poolCounts, type ModeId } from '../../shared/questions';
 import { FACTS } from '../../shared/data';
@@ -93,6 +93,11 @@ export default function Panels({ kind, profile, onSaveProfile, onClose, notify, 
         <ToggleRow label="Vibration (mobile)" on={s.vibration} onChange={(v: boolean) => setSettings({ vibration: v })} />
         <ToggleRow label="Reduced motion" hint="Calms character and transition animation." on={s.reducedMotion} onChange={(v: boolean) => setSettings({ reducedMotion: v })} />
         <ToggleRow label="High contrast" on={s.contrast} onChange={(v: boolean) => setSettings({ contrast: v })} />
+        <ToggleRow label={t(s.language, 'darkTheme')} hint="Evening-newspaper dark paper — easier on the eyes after sunset. The print edition stays cream." on={!!(s as any).dark} onChange={(v: boolean) => setSettings({ dark: v } as any)} />
+        <div className="field" style={{ marginTop: 10 }}>
+          <button type="button" className="btn btn-sm" onClick={() => { sfx('click'); setTimeout(() => sfx('correct'), 180); setTimeout(() => sfx('win'), 420); }}>🔊 Test sounds</button>
+          <span className="field-hint"> Plays the click, correct and win fanfare in sequence.</span>
+        </div>
         <div className="field" style={{ marginTop: 12 }}>
           <span className="field-label">Text size</span>
           <div style={{ display: 'flex', gap: 8 }}>
@@ -149,6 +154,15 @@ function StatsPanel({ profile, onClose }: { profile: Profile; onClose: () => voi
   const rarityCounts = { Epic: 0, Rare: 0, Common: 0 } as Record<string, number>;
   (profile.album || []).forEach((st) => { rarityCounts[albumRarity(st.text, st.category)] += 1; });
   const weekFastestLive = !!(profile.fastestWeek && Date.now() - profile.fastestWeek.at <= 7 * 86400000);
+  const [board, setBoard] = useState<any[]>([]);
+  useEffect(() => {
+    let alive = true;
+    fetch(`/api/challenge/scores?seed=${encodeURIComponent('daily-' + istDateKey())}`)
+      .then((r) => r.json())
+      .then((j) => { if (alive && Array.isArray(j?.scores)) setBoard(j.scores); })
+      .catch(() => { /* offline */ });
+    return () => { alive = false; };
+  }, []);
   const days = useMemo(() => {
     const out: { date: string; n: number }[] = [];
     for (let i = 34; i >= 0; i--) {
@@ -230,6 +244,19 @@ function StatsPanel({ profile, onClose }: { profile: Profile; onClose: () => voi
           {weekFastestLive && profile.fastestWeek ? ` · this week: ${(profile.fastestWeek.ms / 1000).toFixed(1)}s ⚡` : ''}
         </p>
       )}
+
+      {profile.bestByMode?.survival && (
+        <p className="fastest-line" role="status">🏆 Survival personal best: <strong>{profile.bestByMode.survival.score}</strong> {tierForScore(profile.bestByMode.survival.score).icon} {tierForScore(profile.bestByMode.survival.score).label} · set {new Date(profile.bestByMode.survival.at).toLocaleDateString()}</p>
+      )}
+
+      <h3 className="display">{t(profile.settings.language, 'todayBoard')}</h3>
+      {board.length > 0 ? (
+        <ol className="daily-top" style={{ marginBottom: 16 }}>
+          {board.slice(0, 5).map((r: any, i: number) => (
+            <li key={i}><span>{['🥇', '🥈', '🥉', '4.', '5.'][i]} {r.name}</span><strong className="mono">{r.score}</strong></li>
+          ))}
+        </ol>
+      ) : <p className="field-hint" style={{ marginBottom: 16 }}>No daily scores on this server yet today — finish a daily and claim the front page.</p>}
 
       <h3 className="display">Knowledge strengths</h3>
       {catEntries.length ? (

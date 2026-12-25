@@ -6,7 +6,7 @@ import {
   localDateKey, shiftDateKey, isHolidaySeason, topRival, STREAK_HATS,
   daysBetweenKeys, istDateKey, levelFromXp, xpForLevel, overallBest, tierForScore, albumRarity,
 } from '../progression';
-import { modeMeta } from '../../shared/questions';
+import { MODES, modeMeta } from '../../shared/questions';
 import { t } from '../i18n';
 import { sfx, buzz } from '../audio';
 
@@ -48,6 +48,11 @@ const MODE_EMOJI: Record<string, string> = {
   'higher-lower': '⬆️', 'two-truths': '🤐', speed: '⚡', 'mind-wars': '⭐', 'fake-friend': '👺', 'santa-sack': '🎅',
 };
 const SPOTLIGHT_MODES = ['fake-friend', 'speed', 'survival', 'pixel', 'timeline', 'odd-one'];
+const CHALLENGE_MSGS = [
+  'Arre, beat my OFFBEAT score if you can 😏 Same questions, same chaos:',
+  'Same questions, same chaos — prove you are smarter than me 🔗',
+  'Yeh lo challenge! Jeet ke dikhao 😤',
+];
 function diffDots(mode: string): string {
   const n = MODE_DIFFICULTY[mode] || 2;
   return '●'.repeat(n) + '○'.repeat(3 - n);
@@ -78,7 +83,7 @@ function saveOddRecord(rec: Record<string, { prompt: string; answer: string }>) 
 interface HomeProps {
   profile: Profile;
   onSaveProfile: (p: Profile) => void;
-  onCreate: (settings: any, profile?: Profile) => void;
+  onCreate: (settings: any, profile?: Profile, autoStart?: boolean) => void;
   onJoin: (code: string, password: string | undefined, profile?: Profile) => void;
   onQuick: (profile?: Profile) => void;
   onDaily: (profile?: Profile) => void;
@@ -87,10 +92,10 @@ interface HomeProps {
   busy: boolean;
 }
 
-type Intent = 'friends' | 'join' | 'daily' | 'solo' | 'quick' | 'santa' | 'fake' | 'spotlight' | null;
+type Intent = 'friends' | 'join' | 'daily' | 'solo' | 'quick' | 'santa' | 'fake' | 'spotlight' | 'game' | 'game-room' | null;
 
-export function SetupModal({ profile, title, cta, onClose, onConfirm }: {
-  profile: Profile; title: string; cta: string;
+export function SetupModal({ profile, title, cta, busy, onClose, onConfirm }: {
+  profile: Profile; title: string; cta: string; busy?: boolean;
   onClose: () => void; onConfirm: (p: Profile) => void;
 }) {
   const [draft, setDraft] = useState<Profile>(profile);
@@ -146,7 +151,7 @@ export function SetupModal({ profile, title, cta, onClose, onConfirm }: {
           </div>
         </div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <button type="button" className="btn btn-vermilion" style={{ flex: 1 }} onClick={() => onConfirm({ ...draft, name: draft.name.trim() || 'Player' })}>{cta}</button>
+          <button type="button" className={`btn btn-vermilion ${busy ? 'is-busy' : ''}`} style={{ flex: 1 }} disabled={busy} onClick={() => onConfirm({ ...draft, name: draft.name.trim() || 'Player' })}>{busy ? '⏳ Connecting…' : cta}</button>
           <button type="button" className="btn" onClick={onClose}>Back</button>
         </div>
       </div>
@@ -205,8 +210,22 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
   const [challengeCopied, setChallengeCopied] = useState(false);
   const [tickIdx, setTickIdx] = useState(0);
   const [dailyScores, setDailyScores] = useState<any[]>([]);
+  const [dailyLoading, setDailyLoading] = useState(true);
+  const [gamesQuery, setGamesQuery] = useState('');
+  const [gameMode, setGameMode] = useState('mind-wars');
+  const [freshCount, setFreshCount] = useState(0);
+  const [msgCopied, setMsgCopied] = useState(false);
+  const [modeVote, setModeVote] = useState<string | null>(() => {
+    try { return localStorage.getItem('offbeat-mode-vote-v1'); } catch { return null; }
+  });
   const [burst, setBurst] = useState(0);
-  const [spotMode] = useState(() => SPOTLIGHT_MODES[Math.abs([...localDateKey()].reduce((a, c) => a + c.charCodeAt(0), 0)) % SPOTLIGHT_MODES.length]);
+  const [spotMode] = useState(() => {
+    try {
+      const saved = localStorage.getItem('offbeat-mode-vote-v1');
+      if (saved && MODES.some((m) => m.id === saved)) return saved;
+    } catch { /* ignore */ }
+    return SPOTLIGHT_MODES[Math.abs([...localDateKey()].reduce((a, c) => a + c.charCodeAt(0), 0)) % SPOTLIGHT_MODES.length];
+  });
   const [introDone, setIntroDone] = useState(() => {
     if (typeof window === 'undefined') return true;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -222,6 +241,7 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
   const streakNow = profile.streak?.current || 0;
   const playedToday = profile.streak?.lastPlayedDate === todayKey;
   const rival = topRival(profile);
+  const recentRivals = Object.values(profile.rivals || {}).sort((a, b) => b.lastAt - a.lastAt);
   const lastMatch = profile.lastMatch;
   const stamps = useMemo(() => {
     const days = profile.streak?.days || [];
@@ -352,7 +372,18 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
     fetch(`/api/challenge/scores?seed=${encodeURIComponent('daily-' + istDateKey())}`)
       .then((r) => r.json())
       .then((j) => { if (alive && Array.isArray(j?.scores)) setDailyScores(j.scores); })
-      .catch(() => { /* offline */ });
+      .catch(() => { /* offline */ })
+      .finally(() => { if (alive) setDailyLoading(false); });
+    return () => { alive = false; };
+  }, []);
+
+  // Fresh admin-imported questions badge (real count from this server)
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/admin/imports')
+      .then((r) => r.json())
+      .then((j) => { if (alive && typeof j?.count === 'number') setFreshCount(j.count); })
+      .catch(() => { /* no badge offline */ });
     return () => { alive = false; };
   }, []);
 
@@ -415,6 +446,25 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
     setIntent(i);
   };
 
+  const playGame = (mode: string, solo: boolean) => {
+    if (busy) return;
+    sfx('click'); buzz(15);
+    if (!profile.name.trim()) {
+      setGameMode(mode);
+      setIntent(solo ? 'game' : 'game-room');
+      return;
+    }
+    const rounds = mode === 'santa-sack' ? 8 : 5;
+    if (solo) onCreate({ mode, rounds, botsEnabled: true, practiceBots: 3 }, profile, true);
+    else onCreate({ mode, rounds }, profile);
+  };
+
+  const castModeVote = (id: string) => {
+    setModeVote(id);
+    try { localStorage.setItem('offbeat-mode-vote-v1', id); } catch { /* ignore */ }
+    sfx('power'); buzz(20);
+  };
+
   const confirmSetup = (p: Profile) => {
     onSaveProfile(p);
     const it = intent;
@@ -425,12 +475,14 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
     else if (it === 'solo') onSolo(p);
     else if (it === 'quick') onQuick(p);
     else if (it === 'santa') onCreate({ mode: 'santa-sack', rounds: 8 }, p);
+    else if (it === 'game') onCreate({ mode: gameMode, rounds: gameMode === 'santa-sack' ? 8 : 5, botsEnabled: true, practiceBots: 3 }, p, true);
+    else if (it === 'game-room') onCreate({ mode: gameMode, rounds: gameMode === 'santa-sack' ? 8 : 5 }, p);
     else if (it === 'spotlight') onCreate({ mode: spotMode, rounds: 5 }, p);
     else if (it === 'fake') onCreate({ mode: 'fake-friend', rounds: 5 }, p);
   };
 
-  const intentTitle = intent === 'friends' ? 'Create your room' : intent === 'join' ? `Join room ${fullCode}` : intent === 'daily' ? "Today's daily challenge" : intent === 'solo' ? 'Solo practice' : intent === 'santa' ? "Santa's Sack 🎄" : intent === 'spotlight' ? `Tonight's Spotlight — ${modeMeta(spotMode as any).name}` : intent === 'fake' ? 'Fake Friend 👺' : 'Quick match';
-  const intentCta = intent === 'friends' ? 'Create room' : intent === 'join' ? 'Join room' : intent === 'daily' ? 'Play today’s daily' : intent === 'solo' ? 'Start practicing' : intent === 'santa' ? 'Ho ho ho — create!' : intent === 'spotlight' ? `Play ${modeMeta(spotMode as any).name} →` : intent === 'fake' ? 'Create (needs 3+ players!)' : 'Find a match';
+  const intentTitle = intent === 'friends' ? 'Create your room' : intent === 'join' ? `Join room ${fullCode}` : intent === 'daily' ? "Today's daily challenge" : intent === 'solo' ? 'Solo practice' : intent === 'santa' ? "Santa's Sack 🎄" : (intent === 'game' || intent === 'game-room') ? `${MODE_EMOJI[gameMode] || '🎮'} ${modeMeta(gameMode as any).name}` : intent === 'spotlight' ? `Tonight's Spotlight — ${modeMeta(spotMode as any).name}` : intent === 'fake' ? 'Fake Friend 👺' : 'Quick match';
+  const intentCta = intent === 'friends' ? 'Create room' : intent === 'join' ? 'Join room' : intent === 'daily' ? 'Play today’s daily' : intent === 'solo' ? 'Start practicing' : intent === 'santa' ? 'Ho ho ho — create!' : intent === 'game' ? '▶ Play solo vs bots →' : intent === 'game-room' ? 'Create room — share the code →' : intent === 'spotlight' ? `Play ${modeMeta(spotMode as any).name} →` : intent === 'fake' ? 'Create (needs 3+ players!)' : 'Find a match';
 
   const pokeChar = (id: number) => {
     const lines = SPEECH[id] || ['Hello!'];
@@ -581,6 +633,7 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
             <span className="chip ribbon-chip">⭐ Lv {lvl}<span className="xp-mini" aria-hidden="true"><i style={{ width: `${xpPct}%` }} /></span></span>
             {streakNow > 0 && <span className="chip ribbon-chip">🔥 {streakNow} day{streakNow === 1 ? '' : 's'}</span>}
             {goldCount > 0 && <span className="chip ribbon-chip">🥇 {goldCount} Gold best{goldCount === 1 ? '' : 's'}</span>}
+            {freshCount > 0 && <span className="chip ribbon-chip fresh-chip">🆕 {freshCount} fresh questions</span>}
           </div>
           <div className="hero-stage" aria-hidden="false">
             <button type="button" className="home-char bob-a" onClick={() => pokeChar(0)} aria-label="Squarelet says hello">
@@ -649,7 +702,7 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
             </div>
 
             <section className="paper-card daily-board" aria-label="Today's daily top scores">
-              <h2 className="card-title">🏆 Today&apos;s Daily Top 5</h2>
+              <h2 className="card-title">🏆 {t(lang, 'dailyTop5')} · {themeToday}</h2>
               {dailyLeadMine && <p className="defend-line" role="status">🥇 Your {profile.daily.bestScore} leads today — defend it!</p>}
               {dailyScores.length > 0 ? (
                 <ol className="daily-top">
@@ -657,8 +710,10 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
                     <li key={i}><span>{['🥇', '🥈', '🥉', '4.', '5.'][i]} {r.name}</span><strong className="mono">{r.score}</strong></li>
                   ))}
                 </ol>
+              ) : dailyLoading ? (
+                <div className="shimmer-stack" aria-hidden="true"><span /><span /><span /></div>
               ) : <p className="field-hint">No daily scores on this server yet today — set the bar!</p>}
-              <p className="field-hint">Your daily best: <strong>{profile.daily?.bestScore || '—'}</strong> · resets 12:00 AM IST</p>
+              <p className="field-hint">{t(lang, 'yourDailyBest')}: <strong>{profile.daily?.bestScore || '—'}</strong> · resets 12:00 AM IST</p>
             </section>
 
             {recentRoom && (
@@ -708,6 +763,16 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
                   if (seed) onCreate({ mode: 'mind-wars', rounds: 5, challengeSeed: seed, botsEnabled: true, practiceBots: 2 }, profile);
                 }}>🎮 Play it now</button>
                 <span className="field-hint">Send the link to a friend — they get identical questions and chase your score.</span>
+                <div className="challenge-share">
+                  <a className="btn btn-sm btn-grass" style={{ textDecoration: 'none' }} target="_blank" rel="noreferrer"
+                    href={`https://wa.me/?text=${encodeURIComponent(`🔗 I challenged you on OFFBEAT — same questions, beat my score: ${challengeLink}`)}`}>WhatsApp</a>
+                  <a className="btn btn-sm" style={{ textDecoration: 'none' }} target="_blank" rel="noreferrer"
+                    href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(`Beat my OFFBEAT challenge score 🔗 ${challengeLink}`)}`}>X / Twitter</a>
+                  <button type="button" className="btn btn-sm btn-cobalt" onClick={async () => {
+                    const msg = `${CHALLENGE_MSGS[Date.now() % CHALLENGE_MSGS.length]} ${challengeLink}`;
+                    try { await navigator.clipboard.writeText(msg); setMsgCopied(true); sfx('correct'); setTimeout(() => setMsgCopied(false), 2000); } catch { /* ignore */ }
+                  }}>{msgCopied ? 'Message copied ✓' : 'Copy challenge message'}</button>
+                </div>
               </div>
             )}
 
@@ -726,6 +791,12 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
                   <input className="input" value={oddDraft} onChange={(e) => setOddDraft(e.target.value)} placeholder="Your one-word-ish answer…" maxLength={30} aria-label="Your odd answer" disabled={oddBusy} />
                   <button type="submit" className="btn btn-cobalt btn-sm" disabled={oddBusy || !oddDraft.trim()}>{oddBusy ? '…' : 'Say it →'}</button>
                 </form>
+              )}
+              {myOddToday && todayTotal > 0 && (
+                <div className="odd-same-bar" role="img" aria-label={`${Math.round((myTodayCount / Math.max(1, todayTotal)) * 100)}% said the same`}>
+                  <span className="prog-bar odd-bar"><i style={{ width: `${Math.max(3, Math.round((myTodayCount / Math.max(1, todayTotal)) * 100))}%` }} /></span>
+                  <span className="field-hint">{Math.round((myTodayCount / Math.max(1, todayTotal)) * 100)}% said “{myOddToday}”</span>
+                </div>
               )}
               {myOddYesterday && (
                 <p className="field-hint" style={{ marginTop: 8 }}>
@@ -837,6 +908,11 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
                   <div>
                     <p className="display" style={{ fontSize: '1.15rem', margin: 0 }}>{rival.name}</p>
                     <p className="field-hint">has beaten you {rival.theyBeatMe}× on this device{profile.settings.humour ? ' · crime: being smug about it' : ''}</p>
+                    <div className="rival-bar" role="img" aria-label={`Head to head: you ${rival.iBeatThem}, ${rival.name} ${rival.theyBeatMe}`}>
+                      <span className="rb-me" style={{ width: `${(rival.iBeatThem + rival.theyBeatMe) ? Math.round((rival.iBeatThem / (rival.iBeatThem + rival.theyBeatMe)) * 100) : 50}%` }} />
+                      <span className="rb-them" style={{ flex: 1 }} />
+                    </div>
+                    <p className="field-hint">You {rival.iBeatThem} · {rival.name} {rival.theyBeatMe}{rival.lastMargin != null ? ` · last time: ${rival.lastMargin > 0 ? `lost by ${rival.lastMargin}` : rival.lastMargin < 0 ? `won by ${-rival.lastMargin}` : 'dead heat'}` : ''}</p>
                   </div>
                 </div>
                 <button type="button" className="btn btn-ink btn-sm" disabled={busy}
@@ -844,31 +920,67 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
                   ⚔️ {t(lang, 'challenge')} {rival.name}
                 </button>
                 <p className="field-hint">Creates a room — share the code to issue the challenge.</p>
+                {recentRivals.length > 1 && (
+                  <div className="recent-rivals">
+                    <span className="field-hint">Recent challengers:</span>
+                    {recentRivals.slice(0, 4).map((r) => (
+                      <button key={r.name} type="button" className="chip rival-chip" disabled={busy}
+                        onClick={() => { sfx('power'); onCreate({ mode: 'mind-wars', rounds: 5 }, profile); }}>⚔️ {r.name}</button>
+                    ))}
+                  </div>
+                )}
               </section>
             )}
 
             {openRooms.length > 0 && (
               <section className="paper-card classifieds" aria-label={t(lang, 'classifieds')}>
                 <h2 className="card-title">🗞️ {t(lang, 'classifieds')}</h2>
-                <ul className="ad-list">
-                  {openRooms.slice(0, 5).map((r: any) => (
-                    <li key={r.code} className="ad-row">
-                      <span className="ad-text">
-                        🏠 <strong>{modeMeta(r.mode)?.name || r.mode}</strong> · {r.players} in{r.daily ? ' · daily' : ''} · code <span className="mono">{r.code}</span>
-                      </span>
-                      <button type="button" className="btn btn-sm btn-cobalt" disabled={busy} onClick={() => {
-                        const arr = r.code.padEnd(6, ' ').split('').slice(0, 6);
-                        setCode(arr.map((c: string) => (c === ' ' ? '' : c)));
-                        setCodeErr(false);
-                        sfx('click'); buzz(15);
-                        setIntent('join');
-                      }}>Join</button>
-                    </li>
-                  ))}
+                <ul className="room-cards">
+                  {openRooms.slice(0, 5).map((r: any) => {
+                    const meta = modeMeta(r.mode as any);
+                    const mins = Math.max(0, Math.round((Date.now() - r.createdAt) / 60000));
+                    return (
+                      <li key={r.code} className="room-card" style={{ '--mc': meta?.color || '#171717' } as any}>
+                        <span className="room-live-dot" aria-hidden="true" />
+                        <span className="room-icon" aria-hidden="true">{MODE_EMOJI[r.mode] || '🏠'}</span>
+                        <span className="room-text">
+                          <strong>{meta?.name || r.mode}</strong>
+                          <small>{r.players}/{r.maxPlayers || 12} in · code <span className="mono">{r.code}</span> · {mins === 0 ? 'just now' : `${mins}m ago`}{r.daily ? ' · 📅 daily' : ''}</small>
+                        </span>
+                        <button type="button" className="btn btn-sm btn-cobalt" disabled={busy} onClick={() => {
+                          const arr = r.code.padEnd(6, ' ').split('').slice(0, 6);
+                          setCode(arr.map((c: string) => (c === ' ' ? '' : c)));
+                          setCodeErr(false);
+                          sfx('click'); buzz(15);
+                          setIntent('join');
+                        }}>Join</button>
+                      </li>
+                    );
+                  })}
                 </ul>
                 <p className="field-hint">Real open rooms on this server — refreshed every 30 seconds.</p>
               </section>
             )}
+
+            <section className="paper-card theme-card" aria-label="This week's theme">
+              <h2 className="card-title">🎨 This week&apos;s theme</h2>
+              <p className="display" style={{ fontSize: '1.25rem', margin: '2px 0' }}>{themeToday}</p>
+              <p className="field-hint">The daily pack carries the theme — resets 12:00 AM IST.</p>
+            </section>
+
+            <section className="paper-card mode-vote-card" aria-label="Vote next spotlight">
+              <h2 className="card-title">🗳️ Vote next spotlight</h2>
+              <p className="field-hint">Your pick becomes tomorrow&apos;s Tonight&apos;s Spotlight (saved on this device).</p>
+              <div className="theme-row">
+                {['bluff', 'chain', 'timeline', 'who-knows'].map((mid) => (
+                  <button key={mid} type="button" className={`chip theme-chip ${modeVote === mid ? 'selected' : ''}`} aria-pressed={modeVote === mid}
+                    style={modeVote === mid ? { background: 'var(--butter)' } : undefined} onClick={() => castModeVote(mid)}>
+                    {MODE_EMOJI[mid]} {modeMeta(mid as any).name}
+                  </button>
+                ))}
+              </div>
+              {modeVote && <p role="status" style={{ fontWeight: 700, marginTop: 8 }}>Spotlight pick: {modeMeta(modeVote as any)?.name} ✓</p>}
+            </section>
 
             {isFriday && (
               <section className="paper-card vote-card" aria-label={t(lang, 'themeVote')}>
@@ -888,6 +1000,46 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
           </aside>
         </div>
 
+        {/* ---------- games library: every mode, individually playable ---------- */}
+        <section className="games-library" aria-label={t(lang, 'gamesLibrary')}>
+          <div className="games-head">
+            <h2 className="display">🎮 {t(lang, 'gamesLibrary')} <span className="field-hint">— all {MODES.length} games below. Play any solo vs labelled bots instantly, or open a room for friends.</span></h2>
+            <input className="input games-search" value={gamesQuery} onChange={(e) => setGamesQuery(e.target.value)} placeholder="Search games… (try “bluff”)" aria-label="Search games" />
+          </div>
+          <div className="games-grid">
+            {[...MODES]
+              .sort((a, b) => (a.id === 'mind-wars' ? -1 : b.id === 'mind-wars' ? 1 : (a.id === 'santa-sack' && holiday ? -1 : b.id === 'santa-sack' && holiday ? 1 : 0)))
+              .filter((m) => !gamesQuery.trim() || `${m.name} ${m.tagline}`.toLowerCase().includes(gamesQuery.trim().toLowerCase()))
+              .map((m) => {
+                const best = profile.bestByMode?.[m.id];
+                return (
+                  <article key={m.id} className="game-lib-card" style={{ '--mc': m.color } as any}>
+                    <div className="gl-top">
+                      <span className="gl-icon" aria-hidden="true">{MODE_EMOJI[m.id] || '🎮'}</span>
+                      {m.id === 'mind-wars' && <span className="spot-chip">⭐ Flagship</span>}
+                      {m.id === 'santa-sack' && holiday && <span className="spot-chip">🎄 Live now</span>}
+                      {m.id === 'fake-friend' && <span className="spot-chip">👺 3+ players</span>}
+                    </div>
+                    <h3>{m.name}</h3>
+                    <p className="gl-tag">{m.tagline}</p>
+                    <div className="gl-meta">
+                      <span>⏱ {m.duration}s / round</span>
+                      <span className="mc-dots" aria-label={`Difficulty ${MODE_DIFFICULTY[m.id] || 2} of 3`}>{diffDots(m.id)}</span>
+                    </div>
+                    <div className="gl-best">
+                      {best ? <>🏆 <strong className="mono">{best.score}</strong> <span className="tier-chip">{tierForScore(best.score).icon} {tierForScore(best.score).label}</span></> : <span className="field-hint">No score yet — set one!</span>}
+                    </div>
+                    <div className="gl-actions">
+                      <button type="button" className="btn btn-vermilion btn-sm" disabled={busy} onClick={() => playGame(m.id, true)}>▶ Solo vs bots</button>
+                      <button type="button" className="btn btn-sm" disabled={busy} onClick={() => playGame(m.id, false)}>👥 Room</button>
+                    </div>
+                  </article>
+                );
+              })}
+          </div>
+          {gamesQuery.trim() && (() => { const n = MODES.filter((m) => `${m.name} ${m.tagline}`.toLowerCase().includes(gamesQuery.trim().toLowerCase())).length; return n === 0 ? <p className="field-hint" role="status">No game matches “{gamesQuery.trim()}” — try “speed”, “pixel” or “bluff”.</p> : null; })()}
+        </section>
+
         <nav className="home-secondary" aria-label="More">
           <button type="button" className="btn btn-text" onClick={() => onOpenPanel('how')}>{t(lang, 'howto')}</button>
           <button type="button" className="btn btn-text" onClick={() => onOpenPanel('stats')}>{t(lang, 'stats')}</button>
@@ -896,11 +1048,16 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
           <button type="button" className="btn btn-text" onClick={() => onOpenPanel('admin')}>Admin &amp; question pool</button>
           <button type="button" className="btn btn-text" onClick={() => onOpenPanel('settings')}>{t(lang, 'settings')}</button>
         </nav>
+        <div className="honesty-badges" aria-label="Fair play promises">
+          <span className="chip">✅ Real players only — no fake counts</span>
+          <span className="chip">📅 Daily resets 12:00 AM IST</span>
+          <span className="chip">🤖 Bots always labelled</span>
+        </div>
         <p className="footer-note">OFFBEAT · 2–12 players · no sign-up · works on budget phones · sound is synthesized live, no downloads</p>
       </main>
 
       {intent && (
-        <SetupModal profile={profile} title={intentTitle} cta={intentCta} onClose={() => setIntent(null)} onConfirm={confirmSetup} />
+        <SetupModal profile={profile} title={intentTitle} cta={intentCta} busy={busy} onClose={() => setIntent(null)} onConfirm={confirmSetup} />
       )}
     </div>
   );
