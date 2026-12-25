@@ -241,6 +241,47 @@ configuration; `ADMIN_TOKEN` is the only recommended secret.
   available); visual QA was done via responsive CSS review and scripted
   client/server tests. Run it locally to see it move.
 
+## OFFBEAT 2.0 — Batch 3 (social party edition)
+
+Batch 3 turns OFFBEAT into a **social party game** and **replaces wagering**
+(steal bets + finale wagers, now off by default, legacy toggles kept) with
+**skill-based Comeback challenges**: a trailing player (50+ behind, from
+round 3) may accept a challenge — score 60+ that round for a +100 bonus.
+Misses never subtract points.
+
+- **8 new games (25 total):** Emoji Decoder, Reverse Trivia, Secret
+  Category, Drawing Disaster (live canvas relay, drawer/guessers),
+  Memory Mayhem (scene flash), Boss Battle (co-operative — defeat the boss
+  together for +50 each, nobody loses), Story Builder, Sound Detective
+  (originally synthesized sounds, replayable).
+- **Social:** optional accounts (guest mode forever; PIN auth hashed at
+  rest, friend codes, presence, instant room invites), friends list,
+  permanent squads, private friend leaderboards + global board.
+- **Host dashboard:** pause/resume the clock, swap the next two rounds,
+  kick players. **Spectators** get an interactive audience poll (no
+  points, hidden until reveal). **TV mode:** open `?tv=ROOMCODE` on the
+  big screen — questions huge on TV, answers on phones.
+- **Teams & tournaments:** 2v2–6v6 team battles (seat-order split, team
+  totals on results) and a custom tournament playlist builder
+  (pick up to 8 modes in order × 1–3 rounds each).
+- **Progression:** skill ranks (Rookie → OFFBEAT Legend), seasonal
+  progression, weekly missions, trophy room, character mastery + album
+  bios, detailed analytics (accuracy, reaction time, categories,
+  originality, form trend), guided first match + mode recommender,
+  offline practice packs + adventure ladder, dynamic unlockable themes
+  (Classroom, Comic Book, Retro Arcade, Space, Midnight — pure looks).
+- **Character customization:** 7 new accessories, glasses, outfit
+  presets, signature expression, collectible album. Cosmetics never
+  affect scores — forever.
+- **Intelligence:** smarter answer validation (synonyms, alternate
+  spellings, abbreviations, word order, Hindi/Hinglish aliases,
+  Devanagari-safe), profanity masking, adaptive difficulty,
+  community question packs with admin moderation queue, per-category
+  practice packs. Accounts, squads, community packs and CSV imports
+  persist on server disk (`data/*.json`, gitignored); Challenge Link
+  scores, Daily Top 5 and Odd Question counts remain in-memory and
+  reset on server restart.
+
 ## Research note
 
 The creative brief asked to study reference sites (Awwwards, GSAP, Mobbin,

@@ -10,6 +10,7 @@ import Character from './components/Characters';
 import {
   loadProfile, saveProfile, computeAchievements, ACHIEVEMENTS,
   applyStreakToday, hatsForStreak, localDateKey, daysBetweenKeys, istDateKey, STREAK_HATS,
+  loadAccountToken, loadAccountId, levelFromXp,
   type Profile,
 } from './progression';
 import { configureAudio, sfx, buzz } from './audio';
@@ -54,6 +55,9 @@ export default function App() {
   const [confettiKey, setConfettiKey] = useState(0);
   const [challengeTop, setChallengeTop] = useState<any[]>([]);
   const [inviteCode] = useState(() => new URLSearchParams(window.location.search).get('room')?.toUpperCase() || '');
+  const [tvCode] = useState(() => new URLSearchParams(window.location.search).get('tv')?.toUpperCase() || '');
+  const [friendInvite, setFriendInvite] = useState<{ fromName: string; code: string } | null>(null);
+  const tvJoiningRef = useRef(false);
   const [challenge, setChallenge] = useState<{ seed: string; mode: string } | null>(() => {
     const raw = new URLSearchParams(window.location.search).get('challenge');
     if (!raw) return null;
@@ -100,7 +104,12 @@ export default function App() {
       notify(t.text, t.kind || 'info');
       if (t.kind === 'power') sfx('power');
     });
+    socket.on('room:stroke', (st: any) => {
+      try { window.dispatchEvent(new CustomEvent('offbeat-stroke', { detail: st })); } catch { /* noop */ }
+    });
     socket.on('room:reaction', (r: any) => {
+      const blocked = profileRef.current.blockedNames || [];
+      if (blocked.some((n) => n.toLowerCase() === String(r.name || '').toLowerCase())) return;
       const id = Date.now() + Math.random();
       setReactions((x) => [...x.slice(-14), { id, text: r.text, left: 6 + Math.random() * 84, characterId: r.characterId }]);
       setTimeout(() => setReactions((x) => x.filter((y) => y.id !== id)), 2700);
@@ -110,12 +119,12 @@ export default function App() {
       sessionStorage.removeItem(SESSION_KEY);
       setView(null);
     });
-    const bootTimer = setTimeout(() => setBooted(true), 2600);
+    const bootTimer = setTimeout(() => setBooted(true), 900);
     socket.on('disconnect', () => { setOffline(true); wasOfflineRef.current = true; });
     socket.on('connect', () => {
       setOffline(false);
       if (wasOfflineRef.current) { wasOfflineRef.current = false; notify('Back online — your room seat is saved.', 'good'); }
-      setTimeout(() => setBooted(true), 700);
+      setTimeout(() => setBooted(true), 250);
       try {
         const raw = sessionStorage.getItem(SESSION_KEY);
         if (raw) {
@@ -146,6 +155,7 @@ export default function App() {
   const profOf = (override?: Profile) => override || profileRef.current;
   const identityOf = (p: Profile) => ({
     name: p.name.trim() || 'Player', characterId: p.characterId, color: p.color, accessory: p.accessory, title: p.title || '',
+    accountId: loadAccountId() || undefined,
   });
 
   const rememberRoom = (code: string, mode: string) => {
@@ -169,9 +179,9 @@ export default function App() {
     }
   };
 
-  const joinFlow = async (code: string, password?: string, profOverride?: Profile) => {
+  const joinFlow = async (code: string, password?: string, profOverride?: Profile, asSpectator = false) => {
     setBusy(true);
-    const res = await emitAck('joinRoom', { ...identityOf(profOf(profOverride)), code: code.toUpperCase(), password });
+    const res = await emitAck('joinRoom', { ...identityOf(profOf(profOverride)), code: code.toUpperCase(), password, asSpectator });
     setBusy(false);
     if (!res?.ok) { notify(res?.error || 'Could not join that room.', 'bad'); return res; }
     storeSession(res);
@@ -213,6 +223,7 @@ export default function App() {
     const p = profileRef.current;
     const history = results.history || [];
     let correct = 0, answers = 0, uniques = 0, bluffFools = 0;
+    let reactionTotal = 0, reactionCount = 0;
     let fastestCand: { ms: number; at: number; answer: string; category: string } | null = null;
     const flags = new Set<string>();
     const categoryStats = { ...p.categoryStats };
@@ -223,6 +234,12 @@ export default function App() {
         const answered = e.answer && !String(e.answer).startsWith('(no');
         if (answered) answers += 1;
         if (e.correct) correct += 1;
+        if (e.correct && typeof e.elapsedMs === 'number' && e.elapsedMs > 0) { reactionTotal += e.elapsedMs; reactionCount += 1; }
+        if (e.comebackBonus) flags.add('comeback-ace');
+        if ((e as any).bossBonus) flags.add('boss-slayer');
+        if (round.mode === 'emoji-decoder' && e.correct) flags.add('decoder');
+        if ((e as any).drew && e.correct) flags.add('artist');
+        if (round.mode === 'story-builder' && (e.basePoints || 0) >= 60) flags.add('storyteller');
         if (e.correct && typeof e.elapsedMs === 'number' && e.elapsedMs > 0 && (!fastestCand || e.elapsedMs < fastestCand.ms)) {
           fastestCand = { ms: Math.round(e.elapsedMs), at: Date.now(), answer: String(e.answer || '').slice(0, 40), category: cat };
         }
@@ -315,8 +332,25 @@ export default function App() {
     const fastestCorrect = fastestCand && (!p.fastestCorrect || fastestCand.ms < p.fastestCorrect.ms) ? fastestCand : (p.fastestCorrect || null);
     const weekAlive = !!(p.fastestWeek && nowMs - p.fastestWeek.at <= 7 * 86400000);
     const fastestWeek = fastestCand && (!weekAlive || fastestCand.ms < (p.fastestWeek as any).ms) ? fastestCand : (weekAlive ? p.fastestWeek : null);
+    const teamWon = !!(results as any).teams && (() => {
+      const totals = (results as any).teams.totals || {};
+      const myTeam = meStanding.team;
+      if (myTeam == null) return false;
+      const entries2 = Object.entries(totals);
+      const best = Math.max(...entries2.map(([, v]) => v as number), 0);
+      return totals[String(myTeam)] === best && entries2.length > 1;
+    })();
+    const mastery = { ...(p.characterMastery || {}) };
+    const mKey = String(p.characterId);
+    mastery[mKey] = { plays: (mastery[mKey]?.plays || 0) + 1, xp: (mastery[mKey]?.xp || 0) + xpGain };
+    const albumUnlocked = [...(p.characterAlbumUnlocked || [])];
+    if ((mastery[mKey]?.plays || 0) >= 3 && !albumUnlocked.includes(mKey)) albumUnlocked.push(mKey);
     const next: Profile = {
       ...p,
+      reactionMsTotal: (p.reactionMsTotal || 0) + reactionTotal,
+      reactionCount: (p.reactionCount || 0) + reactionCount,
+      characterMastery: mastery,
+      characterAlbumUnlocked: albumUnlocked,
       xp: p.xp + xpGain,
       games: p.games + 1,
       wins: p.wins + (won ? 1 : 0),
@@ -335,7 +369,7 @@ export default function App() {
         winByOne: won && margin === 1, comeback,
         lastSecondCorrect: flags.has('lastSecondCorrect'),
         daily: !!results.daily, practiceBots: !!results.practiceBots,
-        won,
+        won, teamWon,
       }, ...p.history].slice(0, 60),
     };
     const before = new Set(p.achievements);
@@ -355,6 +389,16 @@ export default function App() {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ seed: `daily-${istDateKey()}`, name: p.name.trim() || 'Player', score: meStanding.score }),
       }).catch(() => { /* offline */ });
+    }
+    // Cloud profile sync (optional account): keep the server copy fresh.
+    {
+      const tok = loadAccountToken();
+      if (tok) {
+        fetch('/api/account/profile', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ token: tok, summary: { name: p.name.trim() || 'Player', xp: p.xp + xpGain, games: p.games + 1, wins: p.wins + (won ? 1 : 0), level: levelFromXp(p.xp + xpGain), characterId: p.characterId, color: p.color } }),
+        }).catch(() => { /* offline sync retries next match */ });
+      }
     }
     // Challenge Link: post this run's score to the shared seed leaderboard.
     const chSeed = (view.settings as any)?.challengeSeed as string | undefined;
@@ -407,11 +451,43 @@ export default function App() {
     return () => clearTimeout(t);
   }, [booted, bootGone]);
 
+  // TV mode: open ?tv=CODE on the big screen -> join as a read-only spectator.
+  useEffect(() => {
+    if (!tvCode || !booted || view || tvJoiningRef.current) return;
+    tvJoiningRef.current = true;
+    const tvProfile = { ...profileRef.current, name: 'TV Display' };
+    void joinFlow(tvCode, undefined, tvProfile, true).then((r: any) => {
+      if (!r?.ok) tvJoiningRef.current = false;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tvCode, booted, view]);
+
+  // Friend invites + presence heartbeat for signed-in accounts.
+  useEffect(() => {
+    const tok = loadAccountToken();
+    if (!tok) return;
+    let alive = true;
+    const tick = async () => {
+      try {
+        await fetch('/api/account/heartbeat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: tok, roomCode: view?.code || '' }) });
+        if (!view) {
+          const j = await (await fetch(`/api/account/invites?token=${encodeURIComponent(tok)}`)).json();
+          if (alive && j?.invites?.length) setFriendInvite(j.invites[0]);
+        }
+      } catch { /* offline */ }
+    };
+    void tick();
+    const id = setInterval(tick, 15000);
+    return () => { alive = false; clearInterval(id); };
+  }, [view?.code]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const rootClass = [
     `ts-${profile.settings.textSize}`,
     profile.settings.contrast ? 'contrast' : '',
     profile.settings.reducedMotion ? 'rm' : '',
     (profile.settings as any).dark ? 'dark-paper' : '',
+    profile.settings.theme && profile.settings.theme !== 'classic' ? `theme-${profile.settings.theme}` : '',
+    tvCode ? 'tv-mode' : '',
   ].filter(Boolean).join(' ');
 
   const inRoom = !!view;
@@ -419,6 +495,15 @@ export default function App() {
 
   return (
     <div className={`app-shell ${rootClass}`}>
+      <div className="living-bg" aria-hidden="true">
+        <span style={{ left: '4%', top: '12%', animationDelay: '0s' }}>✎</span>
+        <span style={{ left: '88%', top: '18%', animationDelay: '1.2s' }}>★</span>
+        <span style={{ left: '12%', top: '72%', animationDelay: '2s' }}>✦</span>
+        <span style={{ left: '92%', top: '66%', animationDelay: '0.6s' }}>?</span>
+        <span style={{ left: '55%', top: '8%', animationDelay: '2.8s' }}>♪</span>
+        <span style={{ left: '70%', top: '85%', animationDelay: '1.6s' }}>✿</span>
+      </div>
+      <div className="screen-flip" key={`${view?.status || 'home'}:${view?.code || ''}`}>
       {inRoom && (
         <header className="topbar">
           <button type="button" className="logo-mini" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} aria-label="OFFBEAT home">
@@ -465,6 +550,17 @@ export default function App() {
             <span style={{ fontWeight: 700 }}>You&apos;ve been invited to room <span className="mono">{inviteCode}</span></span>
             <button type="button" className="btn btn-sm btn-vermilion" onClick={async () => { setInviteDismissed(true); await joinFlow(inviteCode); }}>Join room</button>
             <button type="button" className="btn btn-sm btn-text" onClick={() => setInviteDismissed(true)}>Dismiss</button>
+          </div>
+        </div>
+      )}
+
+      {friendInvite && !inRoom && (
+        <div style={{ display: 'flex', justifyContent: 'center', padding: '12px 16px 0' }}>
+          <div className="paper-card" style={{ padding: '12px 18px', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }} role="status">
+            <Character id={5} color="#FFDA45" size={44} mood="surprised" />
+            <span style={{ fontWeight: 700 }}>👋 <strong>{friendInvite.fromName}</strong> invited you to room <span className="mono">{friendInvite.code}</span></span>
+            <button type="button" className="btn btn-sm btn-vermilion" onClick={async () => { const c = friendInvite.code; setFriendInvite(null); await joinFlow(c); }}>Join now</button>
+            <button type="button" className="btn btn-sm btn-text" onClick={() => setFriendInvite(null)}>Later</button>
           </div>
         </div>
       )}
@@ -545,6 +641,7 @@ export default function App() {
 
       {inRoom && view.status === 'lobby' && (
         <Lobby
+          tvMode={!!tvCode}
           view={view}
           notify={notify}
           onReady={(ready) => { void emitAck('setReady', { ready }); if (ready) sfx('ready'); }}
@@ -579,6 +676,13 @@ export default function App() {
           myBestScore={(profile.bestByMode?.[view.settings?.mode || 'mind-wars']?.score) || 0}
           onStealBet={async () => emitAck('stealBet', {})}
           onWager={async (amount: number) => emitAck('placeWager', { amount })}
+          onComeback={async () => emitAck('comebackChallenge', {})}
+          onAudienceVote={async (option: string) => emitAck('audienceVote', { option })}
+          onDrawStroke={(stroke: any) => socketRef.current?.emit('drawStroke', stroke)}
+          onPauseToggle={async () => { const r = await emitAck('pauseMatch', {}); if (r?.ok) notify(r.paused ? 'Paused — host controls the clock.' : 'Resumed!', 'info'); else if (r) notify(r.error, 'bad'); return r; }}
+          onSwapRounds={async () => { const r = await emitAck('swapNextRounds', {}); if (r?.ok) notify('Next two rounds swapped.', 'good'); else if (r) notify(r.error, 'bad'); return r; }}
+          onKickPlayer={async (id: string) => { const r = await emitAck('kick', { playerId: id }); if (r?.ok === false) notify(r.error, 'bad'); }}
+          tvMode={!!tvCode}
         />
       )}
 
@@ -619,6 +723,7 @@ export default function App() {
       </div>
       <div className="toast-stack" role="status" aria-live="polite">
         {toasts.map((t) => <div key={t.id} className={`toast ${t.kind}`}>{t.text}</div>)}
+      </div>
       </div>
       {busy && !inRoom && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(247,247,245,.8)', zIndex: 150, display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 10 }}>

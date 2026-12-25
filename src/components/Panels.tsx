@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import Character, { CHARACTER_META } from './Characters';
+import Character, { CHARACTER_META, CHARACTER_BIOS, moodOptions } from './Characters';
 import {
   ACHIEVEMENTS, levelFromXp, xpForLevel, overallBest, tierForScore, albumRarity,
   earnedTitles, TITLES, STREAK_HATS, istDateKey, type Profile,
+  skillRank, skillScore, performanceAnalytics, THEMES_LIST, themeUnlocked,
+  loadAccountToken, saveAccountToken, loadAccountId, saveAccountId,
 } from '../progression';
 import { MODES, buildQuestion, poolCounts, type ModeId } from '../../shared/questions';
 import { FACTS } from '../../shared/data';
 import { sfx } from '../audio';
 import { t } from '../i18n';
 
-export type PanelKind = 'how' | 'stats' | 'characters' | 'settings' | 'packs' | 'admin';
+export type PanelKind = 'how' | 'stats' | 'characters' | 'settings' | 'packs' | 'admin' | 'social' | 'practice';
 
 function Modal({ title, sub, onClose, children }: { title: string; sub?: string; onClose: () => void; children: React.ReactNode }) {
   return (
@@ -95,6 +97,27 @@ export default function Panels({ kind, profile, onSaveProfile, onClose, notify, 
         <ToggleRow label="High contrast" on={s.contrast} onChange={(v: boolean) => setSettings({ contrast: v })} />
         <ToggleRow label={t(s.language, 'darkTheme')} hint="Evening-newspaper dark paper — easier on the eyes after sunset. The print edition stays cream." on={!!(s as any).dark} onChange={(v: boolean) => setSettings({ dark: v } as any)} />
         <div className="field" style={{ marginTop: 10 }}>
+          <label htmlFor="settings-theme">Dynamic theme <span className="field-hint">(unlocks as you level up — pure looks, zero gameplay effect{loadAccountToken() ? '; your cloud profile syncs progress, theme stays on this device' : ''})</span></label>
+          <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', marginTop: 6 }}>
+            {THEMES_LIST.map((th) => {
+              const unlocked = themeUnlocked(profile, th.id);
+              const active = (s.theme || ((s as any).dark ? 'midnight' : 'classic')) === th.id;
+              return (
+                <button key={th.id} type="button" className={`chip ${active ? 'selected' : ''} ${unlocked ? '' : 'locked'}`}
+                  style={active ? { background: 'var(--butter)' } : undefined}
+                  disabled={!unlocked}
+                  title={unlocked ? th.label : `Reach level ${th.minLevel}`}
+                  onClick={() => setSettings({ theme: th.id, dark: th.id === 'midnight' || th.id === 'space' ? true : (s as any).dark && th.id !== 'midnight' ? (s as any).dark : false } as any)}>
+                  {unlocked ? `${th.icon} ${th.label}` : `🔒 ${th.label} · Lv ${th.minLevel}`}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <div className="explain-box" style={{ marginTop: 10 }}>
+          ☁️ <strong>Optional account:</strong> {loadAccountToken() ? 'signed in on this device — progress syncs to the server after each match (Friends panel to manage).' : 'not signed in. Guest play is fully local forever; sign up in 👥 Friends & squads to sync across devices on this server.'}
+        </div>
+        <div className="field" style={{ marginTop: 10 }}>
           <button type="button" className="btn btn-sm" onClick={() => { sfx('click'); setTimeout(() => sfx('correct'), 180); setTimeout(() => sfx('win'), 420); }}>🔊 Test sounds</button>
           <span className="field-hint"> Plays the click, correct and win fanfare in sequence.</span>
         </div>
@@ -122,7 +145,9 @@ export default function Panels({ kind, profile, onSaveProfile, onClose, notify, 
 
   if (kind === 'stats') return <StatsPanel profile={profile} onClose={onClose} />;
   if (kind === 'characters') return <CharactersPanel profile={profile} onSaveProfile={onSaveProfile} onClose={onClose} />;
-  if (kind === 'packs') return <PacksPanel notify={notify} onClose={onClose} onPlayPack={onPlayPack} />;
+  if (kind === 'packs') return <PacksPanel notify={notify} onClose={onClose} onPlayPack={onPlayPack} profile={profile} />;
+  if (kind === 'social') return <SocialPanel profile={profile} onClose={onClose} notify={notify} />;
+  if (kind === 'practice') return <PracticePanel profile={profile} onSaveProfile={onSaveProfile} onClose={onClose} notify={notify} />;
   return <AdminPanel onClose={onClose} notify={notify} />;
 }
 
@@ -200,6 +225,7 @@ function StatsPanel({ profile, onClose }: { profile: Profile; onClose: () => voi
           <div className="display" style={{ fontWeight: 800, fontSize: '1.3rem' }}>{profile.name || 'Player'} · Level {lvl}</div>
           <div className="stat-bar" style={{ marginTop: 6 }}><div style={{ width: `${progress}%` }} /></div>
           <div className="field-hint">{profile.xp} XP · {next - profile.xp} XP to level {lvl + 1}</div>
+          <div style={{ marginTop: 4 }}><span className="chip" style={{ background: 'var(--butter)' }}>{skillRank(profile).icon} {skillRank(profile).label}</span> <span className="field-hint">skill score {skillScore(profile)}{skillRank(profile).next ? ` · next rank at ${skillRank(profile).next}` : ' · top rank!'}</span></div>
         </div>
       </div>
       <div className="panel-grid" style={{ marginBottom: 16 }}>
@@ -257,6 +283,32 @@ function StatsPanel({ profile, onClose }: { profile: Profile; onClose: () => voi
           ))}
         </ol>
       ) : <p className="field-hint" style={{ marginBottom: 16 }}>No daily scores on this server yet today — finish a daily and claim the front page.</p>}
+
+      {(() => {
+        const an = performanceAnalytics(profile);
+        return (
+          <>
+            <h3 className="display">📊 Performance analytics</h3>
+            <div className="panel-grid" style={{ marginBottom: 12 }}>
+              <div className="mini-card"><div className="mono" style={{ fontSize: '1.2rem', fontWeight: 600 }}>{an.avgReactionMs ? `${(an.avgReactionMs / 1000).toFixed(1)}s` : '—'}</div><div style={{ fontWeight: 700, fontSize: '.75rem', textTransform: 'uppercase', opacity: .7 }}>Avg correct reaction</div></div>
+              <div className="mini-card"><div className="mono" style={{ fontSize: '1.2rem', fontWeight: 600 }}>{an.originalityPct}%</div><div style={{ fontWeight: 700, fontSize: '.75rem', textTransform: 'uppercase', opacity: .7 }}>Answer originality</div></div>
+              <div className="mini-card"><div className="mono" style={{ fontSize: '1.2rem', fontWeight: 600 }}>{an.strongest ? `${an.strongest.cat} ${an.strongest.pct}%` : '—'}</div><div style={{ fontWeight: 700, fontSize: '.75rem', textTransform: 'uppercase', opacity: .7 }}>Strongest category</div></div>
+              <div className="mini-card"><div className="mono" style={{ fontSize: '1.2rem', fontWeight: 600 }}>{an.trend == null ? '—' : `${an.trend > 0 ? '▲ +' : an.trend < 0 ? '▼ ' : ''}${an.trend}%`}</div><div style={{ fontWeight: 700, fontSize: '.75rem', textTransform: 'uppercase', opacity: .7 }}>Form trend (last 10 vs prior 10)</div></div>
+            </div>
+            {an.weakest && an.strongest && <p className="field-hint">Accuracy {an.accuracy}% lifetime · watch-out: {an.weakest.cat} at {an.weakest.pct}% over {an.weakest.a} answers.</p>}
+          </>
+        );
+      })()}
+
+      <h3 className="display">🏆 Trophy room</h3>
+      <div className="trophy-room" role="status">
+        <span className="chip">🏆 {profile.achievements.length} achievements</span>
+        <span className="chip">🎩 {profile.hatsUnlocked?.length || 0} streak hats</span>
+        <span className="chip">🏷️ {profile.album?.length || 0} rare stickers</span>
+        <span className="chip">🎭 {(profile.characterAlbumUnlocked || []).length}/16 character bios</span>
+        <span className="chip">{skillRank(profile).icon} {skillRank(profile).label}</span>
+        {earnedTitles(profile).map((t) => <span key={t.id} className="chip title-chip">{t.label}</span>)}
+      </div>
 
       <h3 className="display">Knowledge strengths</h3>
       {catEntries.length ? (
@@ -322,7 +374,16 @@ function CharactersPanel({ profile, onSaveProfile, onClose }: { profile: Profile
   const BASE_ACC = [
     { id: 'none', label: 'None' }, { id: 'cap', label: 'Cap' }, { id: 'bow', label: 'Bow' },
     { id: 'shades', label: 'Shades' }, { id: 'star', label: 'Star' }, { id: 'medal', label: 'Medal' },
-    { id: 'santa', label: 'Santa 🎅' },
+    { id: 'santa', label: 'Santa 🎅' }, { id: 'headphones', label: '🎧 Headphones' }, { id: 'tiara', label: '👑 Tiara' },
+    { id: 'flower', label: '🌸 Flower' }, { id: 'wizard', label: '🧙 Wizard' }, { id: 'scarf', label: '🧣 Scarf' },
+    { id: 'mohawk', label: '💙 Mohawk' }, { id: 'glasses', label: '👓 Glasses' }, { id: 'party', label: '🎉 Party' },
+  ];
+  const OUTFIT_PRESETS = [
+    { id: 'classic', label: '📰 Classic', color: '#F33B24', accessory: 'none' },
+    { id: 'gamer', label: '🎧 Gamer', color: '#244BFF', accessory: 'headphones' },
+    { id: 'royal', label: '👑 Royal', color: '#FFDA45', accessory: 'tiara' },
+    { id: 'professor', label: '🧙 Professor', color: '#52B86A', accessory: 'wizard' },
+    { id: 'cozy', label: '🧣 Cozy', color: '#FF91B8', accessory: 'scarf' },
   ];
   const unlockedHats = STREAK_HATS.filter((h) => (profile.hatsUnlocked || []).includes(h.id));
   const lockedHats = STREAK_HATS.filter((h) => !(profile.hatsUnlocked || []).includes(h.id));
@@ -332,7 +393,7 @@ function CharactersPanel({ profile, onSaveProfile, onClose }: { profile: Profile
   return (
     <Modal title="Characters & wardrobe" sub="Sixteen originals. Pick a favourite, dress it up, earn a title — purely decorative, zero gameplay edges, forever." onClose={onClose}>
       <div className="wardrobe-preview">
-        <Character id={draft.characterId} color={draft.color} accessory={draft.accessory} size={118} mood="happy" />
+        <Character id={draft.characterId} color={draft.color} accessory={draft.accessory} glasses={draft.glasses} size={118} mood={(draft.signatureMood || 'happy') as any} />
         <div>
           <div className="display" style={{ fontWeight: 800, fontSize: '1.25rem' }}>{draft.name.trim() || 'Player'} · Lv {lvl}</div>
           {draft.title && <div><span className="chip title-chip">{draft.title}</span></div>}
@@ -360,6 +421,43 @@ function CharactersPanel({ profile, onSaveProfile, onClose }: { profile: Profile
           ))}
         </div>
         <span className="field-hint">Streak hats unlock at 3 / 7 / 30 days and show up on you in every lobby and match.</span>
+      </div>
+
+      <div className="field">
+        <span className="field-label">Outfit presets <span className="field-hint">(colour + accessory combos — every preset is free, zero gameplay effect)</span></span>
+        <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
+          {OUTFIT_PRESETS.map((o) => (
+            <button key={o.id} type="button" className={`chip ${draft.outfit === o.id ? 'selected' : ''}`} style={draft.outfit === o.id ? { background: 'var(--butter)' } : undefined}
+              onClick={() => setDraft({ ...draft, outfit: o.id, color: o.color, accessory: o.accessory })}>{o.label}</button>
+          ))}
+          <button type="button" className={`chip ${draft.glasses ? 'selected' : ''}`} style={draft.glasses ? { background: 'var(--butter)' } : undefined}
+            onClick={() => setDraft({ ...draft, glasses: !draft.glasses })} aria-pressed={!!draft.glasses}>👓 Round glasses {draft.glasses ? 'on' : 'off'}</button>
+        </div>
+        <span className="field-label" style={{ marginTop: 10 }}>Signature expression <span className="field-hint">(your home-avatar mood)</span></span>
+        <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', marginTop: 6 }}>
+          {moodOptions.map((mo) => (
+            <button key={mo} type="button" className={`chip ${draft.signatureMood === mo ? 'selected' : ''}`} style={draft.signatureMood === mo ? { background: 'var(--butter)' } : undefined}
+              onClick={() => setDraft({ ...draft, signatureMood: mo })}>{mo}</button>
+          ))}
+        </div>
+      </div>
+
+      <div className="field">
+        <span className="field-label">🎭 Character album & mastery <span className="field-hint">(bios unlock after playing a character in 3 matches — mastery XP is per-character)</span></span>
+        <div className="album-grid">
+          {CHARACTER_META.map((m, i) => {
+            const unlocked = (profile.characterAlbumUnlocked || []).includes(String(i));
+            const mast = profile.characterMastery?.[String(i)];
+            return (
+              <div key={m.name} className={`album-cell ${unlocked ? 'unlocked' : ''}`}>
+                <Character id={i} color={draft.color} size={44} mood={unlocked ? 'happy' : 'sleepy'} />
+                <strong>{m.name}</strong>
+                <span className="field-hint">{unlocked ? CHARACTER_BIOS[i] : `🔒 Play ${m.name} in ${Math.max(0, 3 - (mast?.plays || 0))} more match(es) to unlock the bio`}</span>
+                {mast && <span className="mono" style={{ fontSize: '.72rem' }}>{mast.plays} match(es) · {mast.xp} mastery XP · Lv {1 + Math.floor(Math.sqrt((mast.xp || 0) / 60))}</span>}
+              </div>
+            );
+          })}
+        </div>
       </div>
 
       <div className="field">
@@ -399,7 +497,7 @@ interface Pack { id: string; name: string; questions: PackQuestion[] }
 function loadPacks(): Pack[] { try { return JSON.parse(localStorage.getItem('offbeat-packs-v1') || '[]'); } catch { return []; } }
 function savePacks(p: Pack[]) { try { localStorage.setItem('offbeat-packs-v1', JSON.stringify(p)); } catch { /* noop */ } }
 
-function PacksPanel({ notify, onClose, onPlayPack }: { notify: (t: string, k?: string) => void; onClose: () => void; onPlayPack?: (p: any) => void }) {
+function PacksPanel({ notify, onClose, onPlayPack, profile }: { notify: (t: string, k?: string) => void; onClose: () => void; onPlayPack?: (p: any) => void; profile?: Profile }) {
   const [packs, setPacks] = useState<Pack[]>(loadPacks);
   const [name, setName] = useState('Friday Night Pack');
   const [qs, setQs] = useState<PackQuestion[]>([]);
@@ -496,7 +594,14 @@ function PacksPanel({ notify, onClose, onPlayPack }: { notify: (t: string, k?: s
           <span style={{ marginLeft: 'auto', display: 'flex', gap: 7, flexWrap: 'wrap' }}>
             {onPlayPack && <button type="button" className="btn btn-sm btn-grass" onClick={() => { onClose(); onPlayPack(p); }}>Play this pack</button>}
             <button type="button" className="btn btn-sm" onClick={() => exportPack(p)}>Export</button>
-            <button type="button" className="btn btn-sm" onClick={() => notify('Public packs need moderation review before sharing — not enabled here. The pack works in private rooms.', 'info')}>Share (review)</button>
+            <button type="button" className="btn btn-sm" onClick={async () => {
+              try {
+                const r = await fetch('/api/packs/submit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ packName: p.name, author: profile?.name || 'Player', questions: p.questions.map((q: any) => ({ prompt: q.prompt, answer: q.answer || (q.accepted && q.accepted[0]) || '', category: q.mode })) }) });
+                const j = await r.json();
+                if (j.ok) notify(`Submitted for moderation (${j.count} questions). Admins approve packs into the live bank — you'll see them via the fresh-questions badge once live.`, 'good');
+                else notify(j.error || 'Could not submit.', 'bad');
+              } catch { notify('Submission failed — are you online?', 'bad'); }
+            }}>Submit to community 🌍</button>
             <button type="button" className="btn btn-sm" onClick={() => persist(packs.filter((x) => x.id !== p.id))}>Delete</button>
           </span>
         </div>
@@ -505,6 +610,284 @@ function PacksPanel({ notify, onClose, onPlayPack }: { notify: (t: string, k?: s
         <input ref={fileRef} type="file" accept="application/json" style={{ display: 'none' }} onChange={(e) => { const f = e.target.files?.[0]; if (f) void importPack(f); e.target.value = ''; }} />
         <button type="button" className="btn" onClick={() => fileRef.current?.click()}>Import pack JSON</button>
       </div>
+    </Modal>
+  );
+}
+
+
+function SocialPanel({ profile, onClose, notify }: { profile: Profile; onClose: () => void; notify: (t: string, k?: string) => void }) {
+  const [token, setToken] = useState(() => loadAccountToken());
+  const [me, setMe] = useState<any>(null);
+  const [name, setName] = useState(profile.name.trim() || 'Player');
+  const [pin, setPin] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [friendCode, setFriendCode] = useState('');
+  const [boardScope, setBoardScope] = useState<'all' | 'week'>('all');
+  const [friendsBoard, setFriendsBoard] = useState<any[]>([]);
+  const [globalBoard, setGlobalBoard] = useState<any[]>([]);
+  const [squadCode, setSquadCode] = useState('');
+  const [mySquads, setMySquads] = useState<any[]>([]);
+  const [blocked, setBlocked] = useState<string[]>(profile.blockedNames || []);
+
+  const api = async (path: string, body?: any) => {
+    const res = await fetch(path, {
+      method: body ? 'POST' : 'GET',
+      headers: body ? { 'content-type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+      cache: 'no-store',
+    });
+    return res.json();
+  };
+
+  const refresh = async (tok = token) => {
+    if (!tok) { setMe(null); return; }
+    try {
+      const j = await api('/api/account/me', { token: tok });
+      if (j.ok) { setMe(j.account); setMySquads(j.account.squads || []); }
+    } catch { /* offline */ }
+  };
+
+  useEffect(() => { void refresh(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const g = await api(`/api/account/leaderboard?scope=${boardScope}`);
+        if (alive && g.accounts) setGlobalBoard(g.accounts);
+        if (token) {
+          const f = await api(`/api/account/leaderboard?scope=${boardScope}&token=${encodeURIComponent(token)}&friends=1`);
+          if (alive && f.accounts) setFriendsBoard(f.accounts);
+        }
+      } catch { /* offline */ }
+    })();
+    return () => { alive = false; };
+  }, [boardScope, token]);
+
+  const auth = async (mode: 'signup' | 'login') => {
+    if (!name.trim()) { notify('Pick a display name first.', 'bad'); return; }
+    if (!/^\d{4,8}$/.test(pin)) { notify('PIN must be 4–8 digits (your password — keep it secret, never share it).', 'bad'); return; }
+    setBusy(true);
+    try {
+      const j = await api(`/api/account/${mode === 'signup' ? 'signup' : 'login'}`, mode === 'signup'
+        ? { name: name.trim(), pin }
+        : { name: name.trim(), pin });
+      if (!j.ok) throw new Error(j.error || 'Auth failed');
+      saveAccountToken(j.token); saveAccountId(j.account.id);
+      setToken(j.token); setMe(j.account);
+      notify(mode === 'signup' ? `Welcome aboard, ${j.account.name}! Your friend code is ${j.account.code}.` : `Welcome back, ${j.account.name}!`, 'good');
+      sfx('correct');
+    } catch (e: any) { notify(e.message || 'Could not sign in — is the server reachable?', 'bad'); }
+    setBusy(false);
+  };
+
+  const addFriend = async () => {
+    const code = friendCode.trim().toUpperCase();
+    if (!token || code.length !== 6) { notify('Enter a 6-character friend code.', 'bad'); return; }
+    const j = await api('/api/account/friend/add', { token, code });
+    if (j.ok) { notify(`Added ${j.friend.name} — they're in your friends list.`, 'good'); setFriendCode(''); void refresh(); }
+    else notify(j.error || 'Friend not found (check the code).', 'bad');
+  };
+
+  const invite = async (friendId: string) => {
+    if (!token) return;
+    const roomCode = (prompt('Room code to invite them to (from a lobby you are in):', '') || '').trim().toUpperCase();
+    if (!roomCode) return;
+    const j = await api('/api/account/invite', { token, friendId, roomCode });
+    if (j.ok) notify(`Invite sent! ${j.to} sees it in their app within ~15s.`, 'good');
+    else notify(j.error || 'Could not send invite.', 'bad');
+  };
+
+  const squad = async (action: 'create' | 'join') => {
+    if (!token) return;
+    const j = action === 'create'
+      ? await api('/api/account/squad/create', { token, name: `${name.trim() || 'Player'}'s Squad` })
+      : await api('/api/account/squad/join', { token, code: squadCode.trim().toUpperCase() });
+    if (j.ok) { notify(action === 'create' ? `Squad created! Code ${j.squad.code} — share it with your crew.` : `Joined ${j.squad.name}!`, 'good'); void refresh(); }
+    else notify(j.error || 'Squad action failed.', 'bad');
+  };
+
+  const blockName = () => {
+    const n = (prompt('Block a player name (their reactions & invites get filtered on this device):', '') || '').trim();
+    if (!n) return;
+    const next = [...new Set([...blocked, n])];
+    setBlocked(next);
+    notify(`Blocked “${n}” on this device.`, 'info');
+  };
+  const report = async () => {
+    const reason = (prompt('Report a player or question — what happed?', 'Harassment') || '').trim();
+    if (!reason) return;
+    try {
+      const j = await api('/api/reports', { type: 'player', prompt: reason.slice(0, 120), reason: reason.slice(0, 200) });
+      notify(j.ok ? 'Report filed for the moderators (they see it in Admin). Thank you.' : 'Report could not be filed.', j.ok ? 'good' : 'bad');
+    } catch { notify('Could not reach the server.', 'bad'); }
+  };
+
+  return (
+    <Modal title="Friends, squads & account" sub="Accounts are optional — guest play works forever offline. An account syncs progress on this server and unlocks friends, presence and invitations. PINs never travel in plain text to the browser after first entry; keep yours secret." onClose={onClose}>
+      {!me ? (
+        <div>
+          <div className="settings-grid">
+            <div className="field"><label htmlFor="acc-name">Display name</label><input id="acc-name" className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={24} /></div>
+            <div className="field"><label htmlFor="acc-pin">PIN (4–8 digits)</label><input id="acc-pin" className="input" type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/[^0-9]/g, '').slice(0, 8))} placeholder="••••" /></div>
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+            <button type="button" className="btn btn-vermilion btn-sm" disabled={busy} onClick={() => void auth('signup')}>Create account</button>
+            <button type="button" className="btn btn-cobalt btn-sm" disabled={busy} onClick={() => void auth('login')}>Sign in (name or friend code + PIN)</button>
+          </div>
+          <p className="field-hint" style={{ marginTop: 8 }}>No email, no tracking. Your friend code is how friends find you; the PIN is how you prove it's you.</p>
+        </div>
+      ) : (
+        <div>
+          <div className="mini-card" style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+            <Character id={profile.characterId} color={profile.color} accessory={profile.accessory} size={52} mood="happy" />
+            <div style={{ flex: 1, minWidth: 180 }}>
+              <strong>{me.name}</strong> <span className="chip">{me.online ? '🟢 online' : '⚪ offline'}</span>
+              <div className="field-hint">Friend code <strong className="mono">{me.code}</strong> · Lv {me.level} · {me.xp} XP · {skillRank({ ...profile, xp: me.xp, games: me.games, wins: me.wins, correctAnswers: me.correctAnswers, uniqueAnswers: me.uniqueAnswers } as any).icon} {skillRank({ ...profile, xp: me.xp, games: me.games, wins: me.wins, correctAnswers: me.correctAnswers, uniqueAnswers: me.uniqueAnswers } as any).label}</div>
+              <div className="field-hint">Share your friend code — anyone with it can add you (no requests needed, block them here anytime).</div>
+            </div>
+            <button type="button" className="btn btn-sm" onClick={async () => { try { await navigator.clipboard.writeText(me.code); notify('Friend code copied!', 'good'); } catch { notify(`Your code: ${me.code}`, 'info'); } }}>Copy code</button>
+            <button type="button" className="btn btn-sm" onClick={() => { saveAccountToken(''); saveAccountId(''); setToken(''); setMe(null); notify('Signed out on this device. Guest play continues.', 'info'); }}>Sign out</button>
+          </div>
+
+          <h3 className="display" style={{ marginTop: 16 }}>Add a friend</h3>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <input className="input" style={{ maxWidth: 180, textTransform: 'uppercase' }} value={friendCode} onChange={(e) => setFriendCode(e.target.value.toUpperCase().slice(0, 6))} placeholder="6-char code" maxLength={6} aria-label="Friend code" />
+            <button type="button" className="btn btn-sm btn-grass" onClick={() => void addFriend()}>Add friend</button>
+          </div>
+
+          <h3 className="display" style={{ marginTop: 16 }}>Your friends ({(me.friends || []).length})</h3>
+          {(me.friends || []).length === 0 ? <p className="field-hint">No friends yet — trade codes and add each other above.</p> : (me.friends || []).map((f: any) => (
+            <div key={f.id} className="mini-card" style={{ marginBottom: 8, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+              <span>{f.online ? '🟢' : '⚪'} <strong>{f.name}</strong> <span className="field-hint">Lv {f.level} · {f.xp} XP</span></span>
+              <span style={{ marginLeft: 'auto', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <button type="button" className="btn btn-sm btn-vermilion" disabled={!f.online} title={f.online ? 'Invite to a room you are hosting' : 'Offline friends get the invite when they return'} onClick={() => void invite(f.id)}>Invite</button>
+              </span>
+            </div>
+          ))}
+
+          <h3 className="display" style={{ marginTop: 16 }}>Squads <span className="field-hint">(permanent crews — share the code, play together)</span></h3>
+          {mySquads.map((sq: any) => (
+            <div key={sq.id} className="mini-card" style={{ marginBottom: 8, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+              <strong>{sq.name}</strong><span className="chip mono">{sq.code}</span><span className="field-hint">{(sq.members || []).length} members</span>
+            </div>
+          ))}
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-sm" onClick={() => void squad('create')}>Create squad</button>
+            <input className="input" style={{ maxWidth: 140, textTransform: 'uppercase' }} value={squadCode} onChange={(e) => setSquadCode(e.target.value.toUpperCase().slice(0, 5))} placeholder="Squad code" maxLength={5} aria-label="Squad code" />
+            <button type="button" className="btn btn-sm" onClick={() => void squad('join')}>Join squad</button>
+          </div>
+        </div>
+      )}
+
+      <h3 className="display" style={{ marginTop: 18 }}>Leaderboards {token ? '(private friends + global)' : '(global — sign in for your friends board)'}</h3>
+      <div style={{ display: 'flex', gap: 6, marginBottom: 8 }} role="group" aria-label="Leaderboard scope">
+        <button type="button" className={`chip ${boardScope === 'all' ? 'selected' : ''}`} style={boardScope === 'all' ? { background: 'var(--butter)' } : undefined} onClick={() => setBoardScope('all')}>All time</button>
+        <button type="button" className={`chip ${boardScope === 'week' ? 'selected' : ''}`} style={boardScope === 'week' ? { background: 'var(--butter)' } : undefined} onClick={() => setBoardScope('week')}>This week</button>
+      </div>
+      {token && friendsBoard.length > 0 && (
+        <>
+          <strong style={{ fontSize: '.85rem' }}>👥 Friends board</strong>
+          <ol className="daily-top" style={{ margin: '4px 0 10px' }}>
+            {friendsBoard.slice(0, 10).map((a: any, i: number) => <li key={a.id}><span>{['🥇', '🥈', '🥉'][i] || `${i + 1}.`} {a.name}{a.id === me?.id ? ' (you)' : ''}</span><strong className="mono">{a.xp} XP · Lv{a.level}</strong></li>)}
+          </ol>
+        </>
+      )}
+      <strong style={{ fontSize: '.85rem' }}>🌍 Global board</strong>
+      {globalBoard.length ? (
+        <ol className="daily-top" style={{ marginTop: 4 }}>
+          {globalBoard.slice(0, 10).map((a: any, i: number) => <li key={a.id}><span>{['🥇', '🥈', '🥉'][i] || `${i + 1}.`} {a.name}{me && a.id === me.id ? ' (you)' : ''}</span><strong className="mono">{a.xp} XP · Lv{a.level}</strong></li>)}
+        </ol>
+      ) : <p className="field-hint">No accounts on this server yet. Be the first legend.</p>}
+
+      <h3 className="display" style={{ marginTop: 16 }}>Safety</h3>
+      <p className="field-hint">Communication is stickers, preset reactions and expressions only — plus profanity masking on names and answers. Blocked names are filtered locally; reports go to the admin queue.</p>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <button type="button" className="btn btn-sm" onClick={blockName}>Block a name…</button>
+        <button type="button" className="btn btn-sm" onClick={() => void report()}>Report player/question…</button>
+      </div>
+      {blocked.length > 0 && <p className="field-hint" style={{ marginTop: 6 }}>Blocked here: {blocked.join(', ')}</p>}
+    </Modal>
+  );
+}
+
+function PracticePanel({ profile, onSaveProfile, onClose, notify }: { profile: Profile; onSaveProfile: (p: Profile) => void; onClose: () => void; notify: (t: string, k?: string) => void }) {
+  const [pack, setPack] = useState<any[]>([]);
+  const [answers, setAnswers] = useState<Record<number, string>>({});
+  const [checked, setChecked] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [category, setCategory] = useState('All');
+  const adv = profile.adventure || { world: 0, cleared: [] };
+  const advLevel = Math.min(12, adv.world + 1);
+  const [advBusy, setAdvBusy] = useState<number | null>(null);
+
+  const loadPack = async (cat: string) => {
+    setLoading(true);
+    try {
+      const j = await (await fetch(`/api/practice-pack?category=${encodeURIComponent(cat)}`)).json();
+      if (j.ok) { setPack(j.questions); setAnswers({}); setChecked(false); }
+      else notify(j.error || 'Could not load the practice pack.', 'bad');
+    } catch { notify('Offline — practice packs need the server once; after that, your adventure level works offline.', 'bad'); }
+    setLoading(false);
+  };
+  useEffect(() => { void loadPack('All'); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+
+  const score = pack.reduce((acc, q, i) => acc + (answers[i] === q.answer ? 1 : 0), 0);
+  const finish = () => {
+    setChecked(true);
+    if (score >= Math.ceil(pack.length * 0.7)) {
+      const cleared = [...new Set([...(adv.cleared || []), adv.world])];
+      const next = { world: Math.min(11, adv.world + 1), cleared };
+      onSaveProfile({ ...profile, adventure: next, xp: profile.xp + 15 * score });
+      notify(`Adventure advanced! World ${next.world + 1} unlocked. (+${15 * score} XP)`, 'power'); sfx('win');
+    } else {
+      notify(`Score ${score}/${pack.length} — 70% advances the adventure. Your XP still banks.`, 'info');
+      onSaveProfile({ ...profile, xp: profile.xp + 5 * score });
+    }
+  };
+
+  return (
+    <Modal title="Offline practice & adventure" sub="Daily-seeded practice packs (20 MCQs, gently rotating) + a solo adventure ladder. Practice needs the server once to fetch today's pack; adventure progress is stored on this device and works offline (it's local single-player, honestly labelled)." onClose={onClose}>
+      <div className="mini-card" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
+        <span style={{ fontSize: '1.6rem' }} aria-hidden>🗺️</span>
+        <div style={{ flex: 1, minWidth: 180 }}>
+          <strong>Adventure · World {advLevel}/12</strong>
+          <div className="stat-bar" style={{ marginTop: 4 }}><div style={{ width: `${((advLevel - 1) / 11) * 100}%` }} /></div>
+          <div className="field-hint">{(adv.cleared || []).length} world(s) cleared · score 70%+ on a pack to climb (save needs a tap after checking)</div>
+        </div>
+        <button type="button" className="btn btn-sm btn-cobalt" disabled={advBusy === 1} onClick={() => { setAdvBusy(1); void loadPack(category).then(() => setAdvBusy(null)); }}>{advBusy === 1 ? 'Loading…' : '↻ New pack'}</button>
+      </div>
+
+      <div className="field">
+        <label htmlFor="practice-cat">Category</label>
+        <select id="practice-cat" className="select" value={category} onChange={(e) => { setCategory(e.target.value); void loadPack(e.target.value); }}>
+          {['All', 'Geography', 'History', 'Science', 'Sports', 'Entertainment', 'General Knowledge'].map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
+      </div>
+
+      {loading ? <p className="field-hint">Fetching today's pack…</p> : pack.length === 0 ? (
+        <p className="field-hint">No pack loaded — pick a category above or retry when online.</p>
+      ) : (
+        <div>
+          {pack.map((q, i) => (
+            <div key={q.id + i} style={{ marginBottom: 12 }}>
+              <div style={{ fontWeight: 700 }}>{i + 1}. {q.prompt} <span className="chip">{q.category}</span></div>
+              <div className="opt-grid">
+                {(q.options || []).map((o: string) => (
+                  <button key={o} type="button" disabled={checked} onClick={() => setAnswers({ ...answers, [i]: o })}
+                    className={`opt-btn ${answers[i] === o ? 'picked' : ''} ${checked && o === q.answer ? 'correct' : ''} ${checked && answers[i] === o && o !== q.answer ? 'wrong' : ''}`}>{o}</button>
+                ))}
+              </div>
+              {checked && <p className="field-hint">{q.explain}</p>}
+            </div>
+          ))}
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-vermilion btn-sm" disabled={checked || Object.keys(answers).length < pack.length} onClick={finish}>
+              {checked ? `Scored ${score}/${pack.length}` : 'Check answers'}
+            </button>
+            {checked && score >= Math.ceil(pack.length * 0.7) && <span className="chip" style={{ background: 'var(--butter)' }}>🗺️ Adventure level up!</span>}
+          </div>
+        </div>
+      )}
     </Modal>
   );
 }

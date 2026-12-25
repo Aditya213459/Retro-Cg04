@@ -6,6 +6,8 @@ export interface Settings {
   sound: boolean; volume: number; humour: boolean; vibration: boolean;
   reducedMotion: boolean; contrast: boolean; dark?: boolean; textSize: 'm' | 'l' | 'xl';
   language: 'en' | 'hi' | 'hinglish';
+  theme?: string;
+  tvSize?: boolean;
 }
 
 export interface MatchRecord {
@@ -15,6 +17,7 @@ export interface MatchRecord {
   perfectRound: boolean; winByOne: boolean; comeback: boolean;
   lastSecondCorrect: boolean; daily: boolean; practiceBots: boolean;
   won: boolean;
+  teamWon?: boolean;
 }
 
 export interface StreakState {
@@ -52,6 +55,18 @@ export interface Profile {
   fastestCorrect?: { ms: number; at: number; answer: string; category: string } | null;
   fastestWeek?: { ms: number; at: number; answer: string; category: string } | null;
   lastRoom?: { code: string; mode: string; at: number } | null;
+  // ---- OFFBEAT 2.0 (Batch 3) ----
+  glasses?: boolean;
+  signatureMood?: string;
+  outfit?: string;
+  reactionMsTotal?: number;
+  reactionCount?: number;
+  characterMastery?: Record<string, { plays: number; xp: number }>;
+  characterAlbumUnlocked?: string[];
+  adventure?: { world: number; cleared: number[] };
+  blockedNames?: string[];
+  weeklyClaimed?: string[];
+  seenQuestions?: string[];
 }
 
 export const defaultProfile = (): Profile => ({
@@ -62,6 +77,9 @@ export const defaultProfile = (): Profile => ({
   streak: { current: 0, best: 0, lastPlayedDate: '', freezeAvailable: true, days: [] },
   rivals: {}, album: [], lastMatch: null, hatsUnlocked: [],
   title: '', bestByMode: {}, fastestCorrect: null, fastestWeek: null, lastRoom: null,
+  glasses: false, signatureMood: 'happy', outfit: 'classic',
+  reactionMsTotal: 0, reactionCount: 0, characterMastery: {}, characterAlbumUnlocked: [],
+  adventure: { world: 0, cleared: [] }, blockedNames: [], weeklyClaimed: [], seenQuestions: [],
   settings: {
     sound: true, volume: 0.6, humour: true, vibration: true,
     reducedMotion: false, contrast: false, dark: false, textSize: 'm', language: 'en',
@@ -87,6 +105,17 @@ export function loadProfile(): Profile {
       fastestCorrect: parsed.fastestCorrect || null,
       fastestWeek: parsed.fastestWeek || null,
       lastRoom: parsed.lastRoom || null,
+      glasses: !!parsed.glasses,
+      signatureMood: typeof parsed.signatureMood === 'string' ? parsed.signatureMood : 'happy',
+      outfit: typeof parsed.outfit === 'string' ? parsed.outfit : 'classic',
+      reactionMsTotal: Number(parsed.reactionMsTotal) || 0,
+      reactionCount: Number(parsed.reactionCount) || 0,
+      characterMastery: parsed.characterMastery && typeof parsed.characterMastery === 'object' ? parsed.characterMastery : {},
+      characterAlbumUnlocked: Array.isArray(parsed.characterAlbumUnlocked) ? parsed.characterAlbumUnlocked : [],
+      adventure: parsed.adventure && typeof parsed.adventure === 'object' ? parsed.adventure : { world: 0, cleared: [] },
+      blockedNames: Array.isArray(parsed.blockedNames) ? parsed.blockedNames : [],
+      weeklyClaimed: Array.isArray(parsed.weeklyClaimed) ? parsed.weeklyClaimed : [],
+      seenQuestions: Array.isArray(parsed.seenQuestions) ? parsed.seenQuestions.slice(-400) : [],
     };
   } catch { return defaultProfile(); }
 }
@@ -139,6 +168,13 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'timeline-perfect', name: 'Time Traveller', desc: 'Order a Timeline round perfectly' },
   { id: 'level-5', name: 'Level 5', desc: 'Reach level 5' },
   { id: 'level-10', name: 'Level 10 Legend', desc: 'Reach level 10' },
+  { id: 'comeback-ace', name: 'Comeback Ace', desc: 'Succeed a comeback challenge (+100 bonus)' },
+  { id: 'boss-slayer', name: 'Boss Slayer', desc: 'Help defeat a Boss Battle boss' },
+  { id: 'decoder', name: 'Emoji Decoder', desc: 'Decode an Emoji Decoder puzzle' },
+  { id: 'artist', name: 'Drawing Disaster Artist', desc: 'Get guessed in Drawing Disaster' },
+  { id: 'storyteller', name: 'Storyteller', desc: 'Write a 60+ point Story Builder sentence' },
+  { id: 'team-player', name: 'Team Player', desc: 'Win a team match' },
+  { id: 'legend-rank', name: 'OFFBEAT Legend', desc: 'Reach the Legend skill rank' },
 ];
 
 /** Re-derive earned achievements from aggregate stats + match history.
@@ -187,6 +223,13 @@ export function computeAchievements(p: Profile, extra?: { bluffFools?: number; f
   if (extra?.flags?.includes('pixel-eye')) add('pixel-eye');
   if (extra?.flags?.includes('chain-5')) add('chain-5');
   if (extra?.flags?.includes('timeline-perfect')) add('timeline-perfect');
+  if (extra?.flags?.includes('comeback-ace')) add('comeback-ace');
+  if (extra?.flags?.includes('boss-slayer')) add('boss-slayer');
+  if (extra?.flags?.includes('decoder')) add('decoder');
+  if (extra?.flags?.includes('artist')) add('artist');
+  if (extra?.flags?.includes('storyteller')) add('storyteller');
+  if (h.some((m) => (m as any).teamWon)) add('team-player');
+  if (skillRank(p).id === 'legend') add('legend-rank');
   if (levelFromXp(p.xp) >= 5) add('level-5');
   if (levelFromXp(p.xp) >= 10) add('level-10');
   return ACHIEVEMENTS.filter((a) => have.has(a.id)).map((a) => a.id);
@@ -307,4 +350,118 @@ export function albumRarity(text: string, category = ''): 'Epic' | 'Rare' | 'Com
   for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
   const r = h % 100;
   return r < 10 ? 'Epic' : r < 40 ? 'Rare' : 'Common';
+}
+
+
+/* ---------------- OFFBEAT 2.0: themes, ranks, missions, seasons ---------------- */
+
+export interface ThemeDef { id: string; label: string; icon: string; minLevel: number }
+export const THEMES_LIST: ThemeDef[] = [
+  { id: 'classic', label: 'Classic Paper', icon: '📰', minLevel: 1 },
+  { id: 'classroom', label: 'Classroom', icon: '🏫', minLevel: 2 },
+  { id: 'comic', label: 'Comic Book', icon: '💥', minLevel: 3 },
+  { id: 'retro', label: 'Retro Arcade', icon: '🕹️', minLevel: 5 },
+  { id: 'space', label: 'Deep Space', icon: '🚀', minLevel: 6 },
+  { id: 'midnight', label: 'Midnight Ink', icon: '🌙', minLevel: 8 },
+];
+export function themeUnlocked(p: Profile, themeId: string): boolean {
+  const t = THEMES_LIST.find((x) => x.id === themeId);
+  if (!t) return true;
+  if (p.settings?.dark && themeId === 'midnight') return true;
+  return levelFromXp(p.xp || 0) >= t.minLevel;
+}
+
+export interface SkillRank { id: string; label: string; icon: string; next: number | null }
+export function skillScore(p: Profile): number {
+  const acc = p.totalAnswers > 0 ? p.correctAnswers / p.totalAnswers : 0;
+  return Math.round(levelFromXp(p.xp || 0) * 10 + p.wins * 8 + p.correctAnswers * 0.4 + acc * 60 + p.uniqueAnswers * 1.5);
+}
+export function skillRank(p: Profile): SkillRank {
+  const s = skillScore(p);
+  if (s >= 320) return { id: 'legend', label: 'OFFBEAT Legend', icon: '👑', next: null };
+  if (s >= 220) return { id: 'mastermind', label: 'Mastermind', icon: '🧠', next: 320 };
+  if (s >= 130) return { id: 'genius', label: 'Genius', icon: '🔬', next: 220 };
+  if (s >= 55) return { id: 'thinker', label: 'Thinker', icon: '💡', next: 130 };
+  return { id: 'rookie', label: 'Rookie', icon: '🌱', next: 55 };
+}
+
+export interface Mission { id: string; label: string; icon: string; cur: number; goal: number; done: boolean }
+export function weeklyMissions(p: Profile, todayKeyStr?: string): Mission[] {
+  const today = todayKeyStr || localDateKey();
+  const since = shiftDateKey(today, -6);
+  const week = (p.history || []).filter((m) => new Date(m.at).toISOString().slice(0, 10) >= since || m.at >= Date.now() - 7 * 86400000);
+  const weekUniques = week.reduce((s2, m) => s2 + (m.uniques || 0), 0);
+  const weekWins = week.filter((m) => m.won).length;
+  const weekTeamWins = week.filter((m) => (m as any).teamWon).length;
+  const newCats = Object.values(p.categoryStats || {}).filter((c) => c.a >= 3 && c.c / Math.max(1, c.a) >= 0.6).length;
+  return [
+    { id: 'week-play-3', label: 'Play 3 matches this week', icon: '🎮', cur: Math.min(3, week.length), goal: 3, done: week.length >= 3 },
+    { id: 'week-win-2', label: 'Win 2 matches this week', icon: '🏆', cur: Math.min(2, weekWins), goal: 2, done: weekWins >= 2 },
+    { id: 'week-unique-3', label: 'Find 3 unique answers this week', icon: '🏷️', cur: Math.min(3, weekUniques), goal: 3, done: weekUniques >= 3 },
+    { id: 'week-team-1', label: 'Win a team match this week', icon: '🤝', cur: Math.min(1, weekTeamWins), goal: 1, done: weekTeamWins >= 1 },
+    { id: 'week-master-cat', label: 'Be sharp (60%+) in 2 categories', icon: '🎯', cur: Math.min(2, newCats), goal: 2, done: newCats >= 2 },
+  ];
+}
+
+export interface SeasonDef { id: string; label: string; icon: string }
+export function currentSeason(d: Date = new Date()): SeasonDef {
+  const m = d.getMonth() + 1;
+  if (m === 12 || m === 1) return { id: 'winter-lights', label: 'Winter Lights Season', icon: '❄️' };
+  if (m >= 3 && m <= 5) return { id: 'cricket-heat', label: 'Cricket Heat Season', icon: '🏏' };
+  if (m >= 6 && m <= 9) return { id: 'monsoon-mind', label: 'Monsoon Mind Season', icon: '🌧️' };
+  return { id: 'festive-autumn', label: 'Festive Autumn Season', icon: '🪔' };
+}
+export function seasonGames(p: Profile): number {
+  const season = currentSeason();
+  const nowMs = Date.now();
+  const seasonStartYear = new Date().getFullYear();
+  const start = season.id === 'winter-lights' ? new Date(seasonStartYear, 11, 1).getTime() : 0;
+  return (p.history || []).filter((m) => season.id === 'winter-lights' ? m.at >= start : nowMs - m.at <= 92 * 86400000).length;
+}
+
+/** Performance analytics derived from lifetime stats + recent form. */
+export function performanceAnalytics(p: Profile) {
+  const acc = p.totalAnswers > 0 ? Math.round((p.correctAnswers / p.totalAnswers) * 100) : 0;
+  const avgReaction = p.reactionCount ? Math.round(p.reactionMsTotal / p.reactionCount) : null;
+  const cats = Object.entries(p.categoryStats || {}).filter(([, s]) => s.a >= 3)
+    .map(([cat, s]) => ({ cat, pct: Math.round((s.c / s.a) * 100), a: s.a })).sort((a, b) => b.pct - a.pct);
+  const originality = p.totalAnswers > 0 ? Math.round((p.uniqueAnswers / p.totalAnswers) * 100) : 0;
+  const recent = (p.history || []).slice(0, 10);
+  const prior = (p.history || []).slice(10, 20);
+  const accOf = (arr: typeof recent) => {
+    const a = arr.reduce((s2, m) => s2 + (m.answers || 0), 0);
+    const c = arr.reduce((s2, m) => s2 + (m.correct || 0), 0);
+    return a ? Math.round((c / a) * 100) : null;
+  };
+  const trend = accOf(recent) != null && accOf(prior) != null ? (accOf(recent) as number) - (accOf(prior) as number) : null;
+  return { accuracy: acc, avgReactionMs: avgReaction, strongest: cats[0] || null, weakest: cats[cats.length - 1] || null, originalityPct: originality, trend };
+}
+
+/** Mode recommendation for a desired group size + time budget (honest, local heuristics). */
+export function recommendMode(p: Profile, players: number, minutes: number): { mode: string; why: string } {
+  const played = Object.keys(p.bestByMode || {});
+  const favourite = played.length ? Object.entries(p.bestByMode || {}).sort((a, b) => b[1].score - a[1].score)[0][0] : 'mind-wars';
+  if (p.games === 0) return { mode: 'mind-wars', why: 'First time? Mind Wars tours every mechanic in 5 friendly rounds.' };
+  if (players >= 4 && minutes >= 10) return { mode: 'fake-friend', why: `${players} players and ${minutes} minutes is perfect chaos for a Fake Friend hunt.` };
+  if (players >= 3 && minutes >= 10) return { mode: 'boss-battle', why: 'With a crew this size, beat the boss together — everyone scores.' };
+  if (players === 1 && minutes <= 5) return { mode: 'speed', why: 'Five minutes solo? Speed Round is pure reflex training.' };
+  if (minutes <= 5) return { mode: 'emoji-decoder', why: 'Quick to explain, quick to finish — ideal for a short break.' };
+  if (minutes >= 15) return { mode: 'mind-wars', why: 'Long session: the mixed tournament earns its keep.' };
+  return { mode: favourite, why: `Your best score so far is in this one — defend the crown (${favourite}).` };
+}
+
+export const ACCOUNT_KEY = 'offbeat-account-v1';
+export function loadAccountToken(): string {
+  try { return localStorage.getItem(ACCOUNT_KEY) || ''; } catch { return ''; }
+}
+export function saveAccountToken(tok: string) {
+  try { tok ? localStorage.setItem(ACCOUNT_KEY, tok) : localStorage.removeItem(ACCOUNT_KEY); } catch { /* private mode */ }
+}
+
+export const ACCOUNT_ID_KEY = 'offbeat-account-id-v1';
+export function loadAccountId(): string {
+  try { return localStorage.getItem(ACCOUNT_ID_KEY) || ''; } catch { return ''; }
+}
+export function saveAccountId(id: string) {
+  try { id ? localStorage.setItem(ACCOUNT_ID_KEY, id) : localStorage.removeItem(ACCOUNT_ID_KEY); } catch { /* private mode */ }
 }

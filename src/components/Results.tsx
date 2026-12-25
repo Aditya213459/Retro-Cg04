@@ -163,6 +163,7 @@ export default function Results({ view, humour, onRematch, onBackLobby, onLeave,
   const results = view.results || view.match?.results;
   const ref = useRef<HTMLDivElement>(null);
   const [includeAnswers, setIncludeAnswers] = useState(false);
+  const [flipCount, setFlipCount] = useState(0);
   const winnerQuote = useMemo(() => pickLine(MICROCOPY.winner), []);
   useEffect(() => {
     if (ref.current) gsap.fromTo(ref.current, { scaleY: 0.55, opacity: 0, rotation: -2, transformOrigin: '50% 0%' }, { scaleY: 1, opacity: 1, rotation: -0.4, duration: 0.85, ease: 'power3.out' });
@@ -303,8 +304,14 @@ export default function Results({ view, humour, onRematch, onBackLobby, onLeave,
           {contenders.length > 1 && d.closestFinish > 0 && d.closestFinish < 50 && (
             <div className="event-stamp stamp-photo" role="status">🏁 PHOTO FINISH — won by {d.closestFinish} pts!</div>
           )}
+          {(results as any).teams?.winner != null && (
+            <div className="event-stamp stamp-team" role="status">🤝 TEAM {String((results as any).teams.winner) === '0' ? 'A' : 'B'} WINS THE TEAM BATTLE!</div>
+          )}
         </div>
-        <h1 className="news-headline">{d.headline}</h1>
+        <button type="button" className="news-headline flip-btn" onClick={() => setFlipCount((c) => c + 1)} title="Tap to fold the paper and open it again (page flip)" aria-label="Fold and reopen the newspaper">
+          <span key={flipCount} className="headline-flip">{d.headline}</span>
+        </button>
+        <p className="field-hint" style={{ textAlign: 'center' }}>tap the headline — fold, flip, reopen 🗞️</p>
         <p className="news-dek">{d.dek}</p>
 
         <div className="stat-strip">
@@ -323,7 +330,7 @@ export default function Results({ view, humour, onRematch, onBackLobby, onLeave,
               const pl = contenders[idx];
               if (!pl) return null;
               return (
-                <div key={pl.id} className={`podium-slot place-${idx + 1}`}>
+                <div key={pl.id} className={`podium-slot place-${idx + 1} podium-rise`} style={{ animationDelay: `${(2 - idx) * 0.25}s` }}>
                   <Character id={pl.characterId} color={pl.color} size={idx === 0 ? 104 : 82} mood={idx === 0 ? 'celebrating' : 'happy'} accessory={idx === 0 ? 'crown' : undefined} />
                   <div className="podium-name">{['🥇', '🥈', '🥉'][idx]} {pl.name}</div>
                   <div className="mono podium-score">{pl.score} pts</div>
@@ -345,13 +352,20 @@ export default function Results({ view, humour, onRematch, onBackLobby, onLeave,
               </div>
             )}
             <h3 className="display" style={{ margin: '20px 0 8px' }}>Final rankings</h3>
+            {(results as any).teams?.totals && (
+              <div className="team-totals" role="status">
+                {Object.entries((results as any).teams.totals).sort((a: any, b: any) => b[1] - a[1]).map(([team, tot]: any, ti: number) => (
+                  <span key={team} className={`chip team-chip ${ti === 0 ? 'winner' : ''}`}>{ti === 0 ? '🏆 ' : ''}Team {team === '0' ? '🅰️ A' : '🅱️ B'} · {tot} pts</span>
+                ))}
+              </div>
+            )}
             <table className="news-table">
               <thead><tr><th>#</th><th>Player</th><th>Score</th><th>Correct</th><th>Unique</th></tr></thead>
               <tbody>
                 {standings.map((s: any, i: number) => (
-                  <tr key={s.id} style={results.winners?.includes(s.id) && !s.isSpectator ? { fontWeight: 800 } : undefined}>
+                  <tr key={s.id} className="rank-row-anim" style={{ animationDelay: `${i * 0.08}s`, ...(results.winners?.includes(s.id) && !s.isSpectator ? { fontWeight: 800 } : {}) }}>
                     <td>{s.isSpectator ? '👁' : i + 1}</td>
-                    <td>{s.name}{s.isBot ? ' (practice bot)' : ''}{s.eliminated ? ' · eliminated' : ''}</td>
+                    <td><Character id={s.characterId} color={s.color} size={26} mood={i === 0 && !s.isSpectator ? 'celebrating' : 'idle'} accessory={s.accessory} /> {s.name}{s.isBot ? ' (practice bot)' : ''}{s.team != null ? ` · Team ${s.team === 0 ? 'A' : 'B'}` : ''}{s.eliminated ? ' · eliminated' : ''}</td>
                     <td className="mono">{s.score}</td>
                     <td>{s.stats?.correct ?? 0}</td>
                     <td>{s.stats?.uniques ?? 0}</td>
@@ -370,6 +384,22 @@ export default function Results({ view, humour, onRematch, onBackLobby, onLeave,
             {d.awards.map((a) => (
               <p key={a.title} style={{ margin: '10px 0 0', fontSize: '.92rem' }}><strong>{a.title}</strong> — {a.name}: <span style={{ opacity: .8 }}>{a.detail}.</span></p>
             ))}
+            <h3 className="display" style={{ marginTop: 18 }}>🃏 Player cards</h3>
+            <div className="player-cards">
+              {contenders.map((s: any, i: number) => (
+                <div key={s.id} className={`player-card-anim ${i === 0 ? 'gold' : ''}`}>
+                  <Character id={s.characterId} color={s.color} size={64} mood={i === 0 ? 'celebrating' : 'happy'} accessory={s.accessory} />
+                  <div className="pc-name">{['🥇', '🥈', '🥉'][i] || `${i + 1}.`} {s.name}{s.isBot ? ' 🤖' : ''}</div>
+                  <div className="mono">{s.score} pts</div>
+                  <div className="field-hint">
+                    {s.stats?.correct ?? 0} correct · {s.stats?.uniques ?? 0} unique{s.team != null ? ` · Team ${s.team === 0 ? 'A' : 'B'}` : ''}
+                    {s.stats?.fastestMs ? ` · ⚡ ${(s.stats.fastestMs / 1000).toFixed(1)}s` : ''}
+                  </div>
+                  {(s.stats as any)?.bossBonus ? <span className="chip">👹 boss +{(s.stats as any).bossBonus}</span> : null}
+                  {(s.stats as any)?.comebackBonus ? <span className="chip">🔥 comeback +{(s.stats as any).comebackBonus}</span> : null}
+                </div>
+              ))}
+            </div>
             <p className="hand-note" style={{ marginTop: 16 }}>awards generated from actual match data — no events were invented in the making of this newspaper.</p>
           </div>
         </div>

@@ -9,6 +9,8 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const MODES = process.argv.slice(2).length ? process.argv.slice(2) : [
   'estimate', 'brain-bridge', 'bluff', 'who-knows', 'chain', 'pixel',
   'timeline', 'category-chaos', 'odd-mind', 'speed', 'two-truths', 'higher-lower',
+  'emoji-decoder', 'reverse-trivia', 'secret-category', 'drawing-disaster',
+  'memory-mayhem', 'boss-battle', 'story-builder', 'sound-detective',
 ];
 let failures = 0;
 

@@ -16,6 +16,13 @@ interface Props {
   nowFn?: () => number;
   onStealBet?: () => Promise<any>;
   onWager?: (amount: number) => Promise<any>;
+  onComeback?: () => Promise<any>;
+  onAudienceVote?: (option: string) => Promise<any>;
+  onDrawStroke?: (stroke: any) => void;
+  onPauseToggle?: () => Promise<any>;
+  onSwapRounds?: () => Promise<any>;
+  onKickPlayer?: (id: string) => void;
+  tvMode?: boolean;
   myBestScore?: number;
 }
 
@@ -215,6 +222,116 @@ function drawShape(ctx: CanvasRenderingContext2D, id: string) {
   }
 }
 
+/* ------------- sound detective: original WebAudio-synthesized sounds ------------- */
+function playSynthSound(kind: string) {
+  try {
+    const AC = (window as any).AudioContext || (window as any).webkitAudioContext;
+    if (!AC) return;
+    const ctx = new AC();
+    const t0 = ctx.currentTime + 0.02;
+    const master = ctx.createGain(); master.gain.value = 0.5; master.connect(ctx.destination);
+    const noiseBuf = () => {
+      const b = ctx.createBuffer(1, ctx.sampleRate * 1.5, ctx.sampleRate);
+      const d = b.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      return b;
+    };
+    const tone = (type: OscillatorType, f0: number, f1: number, start: number, dur: number, vol = 0.5) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = type; o.frequency.setValueAtTime(f0, start);
+      o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), start + dur);
+      g.gain.setValueAtTime(vol, start); g.gain.exponentialRampToValueAtTime(0.001, start + dur);
+      o.connect(g); g.connect(master); o.start(start); o.stop(start + dur + 0.05);
+    };
+    const noise = (start: number, dur: number, filterType: BiquadFilterType, f0: number, f1: number, vol = 0.5) => {
+      const src = ctx.createBufferSource(); src.buffer = noiseBuf();
+      const flt = ctx.createBiquadFilter(); flt.type = filterType;
+      flt.frequency.setValueAtTime(f0, start); flt.frequency.exponentialRampToValueAtTime(Math.max(40, f1), start + dur);
+      const g = ctx.createGain(); g.gain.setValueAtTime(vol, start); g.gain.exponentialRampToValueAtTime(0.001, start + dur);
+      src.connect(flt); flt.connect(g); g.connect(master); src.start(start); src.stop(start + dur + 0.05);
+    };
+    switch (kind) {
+      case 'bell': tone('sine', 1244, 1244, t0, 1.1, 0.6); tone('sine', 1866, 1866, t0, 0.7, 0.25); break;
+      case 'cowbell': tone('square', 587, 587, t0, 0.5, 0.35); tone('square', 880, 880, t0, 0.4, 0.3); tone('square', 587, 587, t0 + 0.45, 0.5, 0.35); break;
+      case 'pop': tone('sine', 500, 90, t0, 0.12, 0.9); break;
+      case 'whoosh': noise(t0, 0.7, 'bandpass', 400, 2400, 0.8); break;
+      case 'chirp': for (let i = 0; i < 4; i++) tone('sine', 2400 + i * 150, 3200 + i * 150, t0 + i * 0.22, 0.14, 0.35); break;
+      case 'splash': noise(t0, 0.5, 'lowpass', 2400, 500, 0.8); tone('sine', 300, 120, t0, 0.3, 0.2); break;
+      case 'drumroll': for (let i = 0; i < 14; i++) noise(t0 + i * 0.07, 0.05, 'bandpass', 900, 700, 0.5); break;
+      case 'siren': for (let i = 0; i < 3; i++) { tone('triangle', 700, 1200, t0 + i * 0.5, 0.25, 0.5); tone('triangle', 1200, 700, t0 + i * 0.5 + 0.25, 0.25, 0.5); } break;
+      case 'clap': for (let i = 0; i < 9; i++) noise(t0 + Math.random() * 0.8, 0.06, 'bandpass', 1500, 1100, 0.55); break;
+      case 'rain': noise(t0, 1.6, 'lowpass', 3000, 1800, 0.35); break;
+      default: tone('sine', 880, 880, t0, 0.25, 0.4);
+    }
+    setTimeout(() => { try { ctx.close(); } catch { /* noop */ } }, 2600);
+  } catch { /* audio unavailable */ }
+}
+
+/* ------------- drawing disaster board ------------- */
+function DrawingBoard({ isDrawer, onStroke }: { isDrawer: boolean; onStroke?: (s: any) => void }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const drawingRef = useRef(false);
+  const lastRef = useRef<{ x: number; y: number } | null>(null);
+  const [color, setColor] = useState('#171717');
+  useEffect(() => {
+    const ctx = ref.current?.getContext('2d');
+    if (ctx) { ctx.fillStyle = '#FFFDF5'; ctx.fillRect(0, 0, 320, 240); }
+  }, []);
+  useEffect(() => {
+    if (isDrawer) return;
+    const handler = (ev: any) => {
+      const d = ev.detail; const canvas = ref.current; if (!canvas || !d) return;
+      const ctx = canvas.getContext('2d'); if (!ctx) return;
+      if (d.kind === 'clear') { ctx.fillStyle = '#FFFDF5'; ctx.fillRect(0, 0, 320, 240); return; }
+      const pts: { x: number; y: number }[] = d.points || [];
+      ctx.strokeStyle = d.color || '#171717'; ctx.lineWidth = d.width || 4; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath();
+      pts.forEach((pt, i) => { const x = pt.x * 320, y = pt.y * 240; if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+      ctx.stroke();
+    };
+    window.addEventListener('offbeat-stroke', handler);
+    return () => window.removeEventListener('offbeat-stroke', handler);
+  }, [isDrawer]);
+  const norm = (e: React.PointerEvent) => {
+    const r = ref.current!.getBoundingClientRect();
+    return { x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)) };
+  };
+  const drawSeg = (a: { x: number; y: number }, b: { x: number; y: number }, col: string, w: number) => {
+    const ctx = ref.current?.getContext('2d'); if (!ctx) return;
+    ctx.strokeStyle = col; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(a.x * 320, a.y * 240); ctx.lineTo(b.x * 320, b.y * 240); ctx.stroke();
+  };
+  return (
+    <div>
+      <canvas ref={ref} width={320} height={240} className="draw-board" role="img" aria-label={isDrawer ? 'Your drawing canvas — draw the secret word' : 'The shared drawing canvas'}
+        style={{ touchAction: 'none', cursor: isDrawer ? 'crosshair' : 'default' }}
+        onPointerDown={isDrawer ? (e) => { drawingRef.current = true; lastRef.current = norm(e); } : undefined}
+        onPointerMove={isDrawer ? (e) => {
+          if (!drawingRef.current || !lastRef.current) return;
+          const cur = norm(e); drawSeg(lastRef.current, cur, color, 4);
+          onStroke?.({ points: [lastRef.current, cur], color, width: 4, kind: 'line' });
+          lastRef.current = cur;
+        } : undefined}
+        onPointerUp={isDrawer ? () => { drawingRef.current = false; lastRef.current = null; } : undefined}
+        onPointerLeave={isDrawer ? () => { drawingRef.current = false; lastRef.current = null; } : undefined}
+      />
+      {isDrawer && (
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 8 }}>
+          {['#171717', '#F33B24', '#244BFF', '#52B86A', '#FF91B8'].map((c) => (
+            <button key={c} type="button" aria-label={`Colour ${c}`} className={`swatch ${color === c ? 'selected' : ''}`} style={{ background: c, width: 28, height: 28 }} onClick={() => setColor(c)} />
+          ))}
+          <button type="button" className="btn btn-sm" onClick={() => {
+            const ctx = ref.current?.getContext('2d');
+            if (ctx) { ctx.fillStyle = '#FFFDF5'; ctx.fillRect(0, 0, 320, 240); }
+            onStroke?.({ points: [], color, width: 4, kind: 'clear' });
+          }}>🧽 Clear</button>
+          <span className="field-hint">Draw big and simple — your friends guess live.</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function PixelCanvas({ shapeId, revealed, endsAt, durationMs, nowFn }: { shapeId: string; revealed: boolean; endsAt: number; durationMs: number; nowFn?: () => number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const spriteRef = useRef<HTMLCanvasElement | null>(null);
@@ -245,7 +362,7 @@ function PixelCanvas({ shapeId, revealed, endsAt, durationMs, nowFn }: { shapeId
 }
 
 /* ---------------- main screen ---------------- */
-export default function GameScreen({ view, humour, onSubmit, onPowerup, onAdvance, onLeave, notify, nowFn, onStealBet, onWager, myBestScore }: Props) {
+export default function GameScreen({ view, humour, onSubmit, onPowerup, onAdvance, onLeave, notify, nowFn, onStealBet, onWager, onComeback, onAudienceVote, onDrawStroke, onPauseToggle, onSwapRounds, onKickPlayer, tvMode, myBestScore }: Props) {
   const m = view.match;
   const q = m.question;
   const roundKey = `${m.roundIndex}:${q.id}:${q.bluffStage || ''}:${q.stageRole || ''}`;
@@ -326,6 +443,9 @@ export default function GameScreen({ view, humour, onSubmit, onPowerup, onAdvanc
                   <span className={`mp-status ${answered ? 'done' : 'wait'}`}>{p.eliminated ? 'eliminated' : answered ? '✓ locked in' : 'thinking…'}{p.frozen ? ' ❄ frozen' : ''}{p.hotStreak ? ' 🔥 hot' : ''}{m.kind === 'survival' ? ` · ♥${p.lives}` : ''}</span>
                 </span>
                 <span className="mp-score"><RollingNumber value={p.score} /></span>
+                {isHost && p.id !== view.youId && onKickPlayer && (
+                  <button type="button" className="kick-btn" aria-label={`Remove ${p.name}`} title={`Remove ${p.name}`} onClick={() => onKickPlayer(p.id)}>✕</button>
+                )}
                 {emote && <span className="mp-emote" aria-hidden="true">{emote}</span>}
               </div>
             );
@@ -346,18 +466,30 @@ export default function GameScreen({ view, humour, onSubmit, onPowerup, onAdvanc
               <div className="intro-mode-name" style={{ color: meta.color === '#171717' ? 'var(--ink)' : meta.color }}>{meta.name}</div>
               <p style={{ fontWeight: 700, fontSize: '1.1rem', maxWidth: 520, margin: '0 auto' }}>{meta.tagline}</p>
               <p style={{ opacity: .8, maxWidth: 560, margin: '8px auto 0' }}>{meta.how}</p>
-              <div style={{ display: 'flex', justifyContent: 'center', gap: 10, marginTop: 16 }}>
-                <Character id={3} color="#F33B24" size={74} mood="thinking" />
-                <Character id={2} color="#FF91B8" size={74} mood="happy" />
-                <Character id={7} color="#244BFF" size={74} mood="surprised" />
+              <div className="player-parade" aria-label="Players in this match">
+                {view.players.filter((p: any) => !p.isSpectator).map((p: any, i: number) => (
+                  <div key={p.id} className="parade-player" style={{ animationDelay: `${i * 160}ms` }}>
+                    <Character id={p.characterId} color={p.color} accessory={p.accessory} size={58} mood={i === 0 ? 'celebrating' : 'happy'} />
+                    <strong>{p.name}{p.isBot ? ' 🤖' : ''}</strong>
+                    {p.title ? <span className="mp-title">{p.title}</span> : null}
+                    {p.team != null ? <span className="chip" style={{ fontSize: '.68rem' }}>Team {p.team === 0 ? '🅰️' : '🅱️'}</span> : null}
+                  </div>
+                ))}
               </div>
               <p className="hand-note" style={{ marginTop: 12 }}>get ready… the clock starts next</p>
             </div>
           ) : (
-            <RoundInner key={roundKey} view={view} humour={humour} onSubmit={onSubmit} onPowerup={onPowerup} notify={notify} nowFn={nowFn} onStealBet={onStealBet} onWager={onWager} />
+            <RoundInner key={roundKey} view={view} humour={humour} onSubmit={onSubmit} onPowerup={onPowerup} notify={notify} nowFn={nowFn} onStealBet={onStealBet} onWager={onWager} onComeback={onComeback} onAudienceVote={onAudienceVote} onDrawStroke={onDrawStroke} tvMode={tvMode} />
           )}
 
+          {m.paused && <div className="paused-banner" role="alert">⏸ Match paused by the host — breathe, stretch, argue about that last round.</div>}
           <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
+            {isHost && m.phase === 'question' && onPauseToggle && (
+              <button type="button" className="btn btn-sm" onClick={() => void onPauseToggle()}>{m.paused ? '▶ Resume match' : '⏸ Pause match'}</button>
+            )}
+            {isHost && m.phase === 'question' && onSwapRounds && (
+              <button type="button" className="btn btn-sm" onClick={() => void onSwapRounds()}>⇄ Swap next rounds</button>
+            )}
             {isHost && (m.phase === 'reveal' || m.phase === 'leaderboard') && (
               <button type="button" className="btn btn-sm" onClick={onAdvance}>Host: skip ahead ⏩</button>
             )}
@@ -371,7 +503,7 @@ export default function GameScreen({ view, humour, onSubmit, onPowerup, onAdvanc
 }
 
 /* ---------------- one round ---------------- */
-function RoundInner({ view, humour, onSubmit, onPowerup, notify, nowFn, onStealBet, onWager }: Omit<Props, 'onAdvance' | 'onLeave'>) {
+function RoundInner({ view, humour, onSubmit, onPowerup, notify, nowFn, onStealBet, onWager, onComeback, onAudienceVote, onDrawStroke, tvMode }: Omit<Props, 'onAdvance' | 'onLeave'>) {
   const m = view.match;
   const q = m.question;
   const me = view.players.find((p: any) => p.id === view.youId);
@@ -391,6 +523,13 @@ function RoundInner({ view, humour, onSubmit, onPowerup, notify, nowFn, onStealB
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => { inputRef.current?.focus({ preventScroll: true }); }, []);
+  const [sceneVisible, setSceneVisible] = useState(q.mode === 'memory-mayhem');
+  useEffect(() => {
+    if (q.mode !== 'memory-mayhem') return;
+    setSceneVisible(true);
+    const t = setTimeout(() => setSceneVisible(false), 6000);
+    return () => clearTimeout(t);
+  }, [q.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const submit = async (answer: any, successSound: any = 'submit') => {
     setBusy(true); setErr('');
@@ -402,7 +541,7 @@ function RoundInner({ view, humour, onSubmit, onPowerup, notify, nowFn, onStealB
   };
 
   const duringQuestion = m.phase === 'question';
-  const locked = m.youAnswered && duringQuestion && !['chain', 'pixel', 'speed'].includes(q.mode);
+  const locked = m.youAnswered && duringQuestion && !['chain', 'pixel', 'speed', 'drawing-disaster'].includes(q.mode);
   const reveal = m.reveal;
 
   const submitMcq = (opt: string) => { setPicked(opt); submit(opt, 'correct'); };
@@ -438,6 +577,25 @@ function RoundInner({ view, humour, onSubmit, onPowerup, notify, nowFn, onStealB
         </div>
       )}
       {q.mode === 'santa-sack' && duringQuestion && <div className="role-banner santa-banner" role="status">🎅 Santa mode! Correct answers win mystery gifts. 🎁</div>}
+      {q.mode === 'boss-battle' && duringQuestion && (
+        <div className="role-banner boss-banner" role="status">👹 BOSS BATTLE — every correct answer hits the boss for 25. Beat it together for +50 each. Nobody loses points here!</div>
+      )}
+      {q.mode === 'drawing-disaster' && duringQuestion && (
+        <div className="role-banner draw-banner" role="status">
+          {q.isDrawer
+            ? <>🎨 <strong>You're the artist!</strong> Draw <span className="draw-word">{q.drawWord}</span> — your friends guess live. They score for speed; you score per guesser cracked.</>
+            : <>🎨 <strong>{q.drawerName || 'Someone'}</strong> is drawing. Type your guess — first to crack it scores most!</>}
+        </div>
+      )}
+      {q.mode === 'memory-mayhem' && duringQuestion && sceneVisible && (
+        <div className="memory-scene" role="img" aria-label="Flash scene to memorise">
+          <div className="memory-tiles">{(q.scene || []).map((em: string, i: number) => <span key={i}>{em}</span>)}</div>
+          <div className="memory-count">👀 Memorise! Scene vanishes in a few seconds…</div>
+        </div>
+      )}
+      {q.mode === 'memory-mayhem' && duringQuestion && !sceneVisible && (
+        <div className="memory-gone" role="status">🫥 Scene gone. Trust your memory — pick your answer.</div>
+      )}
       {q.bridge && duringQuestion && (
         <div className="island-row">
           <div className="island">{q.bridge.a}</div>
@@ -462,6 +620,20 @@ function RoundInner({ view, humour, onSubmit, onPowerup, notify, nowFn, onStealB
   }
 
   /* ---------- excitement: steal + wager (round before the finale) ---------- */
+  const comebackBar = duringQuestion && m.comebackInfo ? (
+    <div className="comeback-bar" role="status">
+      🔥 <strong>Comeback challenge:</strong> you're {m.comebackInfo.deficit} behind {m.comebackInfo.leaderName}.<br />
+      {m.comebackInfo.accepted
+        ? <span className="chip" style={{ background: 'var(--butter)' }}>Chasing! Score 60+ this round = +100 bonus. A miss costs nothing.</span>
+        : m.comebackInfo.canAccept
+          ? <button type="button" className="btn btn-vermilion btn-sm" disabled={busy}
+              onClick={async () => { const r = await onComeback?.(); if (r?.ok) { sfx('power'); buzz(40); notify('Comeback accepted — now earn it!', 'power'); } else if (r) setErr(r.error || 'Not eligible yet.'); }}>
+              🚀 Accept comeback: score 60+ this round → +100 (zero risk!)
+            </button>
+          : <span className="field-hint">Comeback already spent this match.</span>}
+    </div>
+  ) : null;
+
   const excitementBar = duringQuestion && (m.stealInfo || m.wagerInfo) ? (
     <div className="excite-bar" aria-label="Excitement bets">
       {m.stealInfo && (
@@ -506,10 +678,31 @@ function RoundInner({ view, humour, onSubmit, onPowerup, notify, nowFn, onStealB
     </form>
   );
 
-  if (locked) {
+  if (tvMode && duringQuestion) {
+    form = (
+      <div className="tv-controller-note" role="status">
+        📺 <strong>TV display</strong> — the question is on the big screen; everyone answers on their phones. {q.mode === 'drawing-disaster' ? 'Watch the canvas!' : ''}
+      </div>
+    );
+  } else if (locked) {
     form = <div className="locked-note"><Character id={me.characterId} color={me.color} size={44} mood="confident" accessory={me.accessory} /><span>{t(lang, 'lockedIn')} — now we wait for everyone else. {view.settings.powerupsEnabled ? 'Second Chance can still unlock you.' : ''}</span></div>;
   } else if (q.mode === 'odd-mind' || q.mode === 'brain-bridge') {
     form = textForm(q.mode === 'odd-mind' ? `A ${q.category.toLowerCase()} starting with ${q.letter}…` : 'The connecting word or idea…');
+  } else if (q.mode === 'emoji-decoder') {
+    form = (
+      <div>
+        <div className="emoji-prompt" aria-hidden="true">{q.prompt}</div>
+        <p style={{ fontWeight: 600 }}>Decode the emoji sequence into a movie, phrase or thing. Type your decode!</p>
+        {textForm('e.g. Harry Potter…')}
+      </div>
+    );
+  } else if (q.mode === 'story-builder') {
+    form = (
+      <div>
+        <p style={{ fontWeight: 600 }}>Write ONE continuation sentence. Specific and weird beats long and safe — unique stories score most.</p>
+        {textForm('…and then, unexpectedly,')}
+      </div>
+    );
   } else if (q.mode === 'estimate') {
     const units = q.unit === 'km' ? ['km', 'mi', 'm'] : q.unit === 'm' ? ['m', 'km', 'ft'] : q.unit === 'kg' ? ['kg', 'g'] : [q.unit || ''];
     form = (
@@ -616,6 +809,30 @@ function RoundInner({ view, humour, onSubmit, onPowerup, notify, nowFn, onStealB
         {role === 'predictor' && choicesForm('Lock my prediction')}
       </div>
     );
+  } else if (q.mode === 'drawing-disaster') {
+    if (q.isDrawer) {
+      form = (
+        <div>
+          <DrawingBoard isDrawer onStroke={onDrawStroke} />
+          <p className="field-hint" style={{ marginTop: 8 }}>Your word: <strong>{q.drawWord}</strong> · every friend who cracks it earns you 40 pts (all of them = +40 more).</p>
+        </div>
+      );
+    } else if (m.youAnswered) {
+      form = <div className="locked-note"><Character id={me.characterId} color={me.color} size={44} mood="celebrating" accessory={me.accessory} /><span>🎉 You cracked it! Watch the canvas fill in while everyone else guesses.</span></div>;
+    } else {
+      form = (
+        <div>
+          <DrawingBoard isDrawer={false} />
+          <form onSubmit={(e) => { e.preventDefault(); if (text.trim()) submit(text, 'paper').then(() => setText('')); }}>
+            <div className="answer-row">
+              <input ref={inputRef} className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder="What is it? Guess as it appears…" maxLength={60} aria-label="Your drawing guess" disabled={busy} autoComplete="off" />
+              <button type="submit" className="btn btn-pink" disabled={busy || !text.trim()}>Guess 🎨</button>
+            </div>
+          </form>
+          <p className="field-hint" style={{ marginTop: 8 }}>8 swings max · earlier cracks pay more · no penalty for wrong guesses</p>
+        </div>
+      );
+    }
   } else if (q.mode === 'pixel') {
     form = (
       <div>
@@ -723,6 +940,18 @@ function RoundInner({ view, humour, onSubmit, onPowerup, notify, nowFn, onStealB
     );
   } else if (q.mode === 'santa-sack' && q.subtype === 'carol') {
     form = textForm('Name that carol… 🎄');
+  } else if (q.mode === 'sound-detective') {
+    form = (
+      <div>
+        <button type="button" className="btn btn-cobalt" onClick={() => { playSynthSound(q.soundKind || 'bell'); sfx('click'); }}>🔊 Play the sound</button>
+        <p className="field-hint" style={{ marginTop: 6 }}>Original synthesized sound — replay as often as you like.</p>
+        <div className="opt-grid">
+          {(q.options || []).map((o: string) => (
+            <button key={o} type="button" className={`opt-btn ${picked === o ? 'picked' : ''}`} disabled={busy} onClick={() => submitMcq(o)}>{o}</button>
+          ))}
+        </div>
+      </div>
+    );
   } else if (q.mode === 'two-truths') {
     form = (
       <div className="placard-grid" style={{ gridTemplateColumns: '1fr' }}>
@@ -733,8 +962,23 @@ function RoundInner({ view, humour, onSubmit, onPowerup, notify, nowFn, onStealB
         ))}
       </div>
     );
+  } else if (me?.isSpectator && q.options) {
+    // interactive spectator audience poll (spectators never score)
+    form = (
+      <div>
+        <div className="locked-note">👀 <span><strong>Audience poll!</strong> Spectators predict the winner — no points, all glory. Players can't see these counts until the reveal.</span></div>
+        <div className="opt-grid">
+          {(q.options || []).map((o: string) => (
+            <button key={o} type="button" className={`opt-btn ${picked === o ? 'picked' : ''}`} disabled={busy}
+              onClick={async () => { setPicked(o); const r = await onAudienceVote?.(o); if (r?.ok) sfx('click'); }}>
+              {o} {q.audienceCounts?.[o] ? <span className="chip" style={{ marginLeft: 6 }}>{q.audienceCounts[o]}</span> : null}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
   } else {
-    // MCQ family: survival / odd-one
+    // MCQ family: survival / odd-one / reverse-trivia / secret-category / memory-mayhem / boss-battle
     form = (
       <div className="opt-grid">
         {(q.options || []).map((o: string) => (
@@ -753,6 +997,7 @@ function RoundInner({ view, humour, onSubmit, onPowerup, notify, nowFn, onStealB
         {q.mode === 'speed' && <span className="chip">⚡ Speed round</span>}
       </div>
       {q.mode === 'speed' && <div className="speed-lines" aria-hidden="true"><i /><i /><i /></div>}
+      {comebackBar}
       {excitementBar}
       {frozenBanner}
       {form}
@@ -800,6 +1045,9 @@ function RevealBody({ view, humour, nowFn }: { view: any; humour: boolean; nowFn
             {e.correct ? <span className="badge-correct stamp-in">✓ CORRECT</span> : <span className="badge-wrong">✗</span>}
             {e.hotBonus ? <span className="badge-hot">🔥 hot streak +{e.hotBonus}</span> : null}
             {e.wagerDelta ? <span className="badge-wager">🎲 wager {e.wagerDelta > 0 ? '+' : ''}{e.wagerDelta}</span> : null}
+            {e.bossBonus ? <span className="badge-boss">👹 boss bonus +{e.bossBonus}</span> : null}
+            {e.comebackBonus ? <span className="badge-comeback">🔥 comeback +{e.comebackBonus}</span> : null}
+            {(e as any).drew ? <span className="badge-gift">🎨 the artist</span> : null}
             {e.gift === 'double' ? <span className="badge-gift">🎁 +{e.giftPoints} gift</span> : null}
             {e.gift === 'freeze' ? <span className="badge-gift">❄ froze {byId[e.giftTo]?.name || 'a rival'}</span> : null}
             {e.gift === 'coal' ? <span className="badge-coal">🪨 lump of coal</span> : null}
@@ -1008,6 +1256,12 @@ function RevealBody({ view, humour, nowFn }: { view: any; humour: boolean; nowFn
 
   if (m.phase === 'leaderboard') {
     const standings = m.standings || [];
+    const prevTotals = new Map<string, number>();
+    for (const round of (m.history || []).filter((r: any) => r.roundIndex < m.roundIndex)) {
+      for (const en of round.entries || []) prevTotals.set(en.playerId, (prevTotals.get(en.playerId) || 0) + (en.points || 0));
+    }
+    const prevRank = new Map<string, number>();
+    [...prevTotals.entries()].sort((a, b) => b[1] - a[1]).forEach(([pid], idx) => prevRank.set(pid, idx));
     return (
       <div>
         <h3 className="display" style={{ fontSize: '1.5rem', margin: '4px 0 12px' }}>Standings after round {m.roundIndex + 1}</h3>
@@ -1017,6 +1271,11 @@ function RevealBody({ view, humour, nowFn }: { view: any; humour: boolean; nowFn
             return (
               <div key={s.id} className={`score-row standings-row ${i === 0 ? 'top' : ''}`}>
                 <span className="rank-badge">{i + 1}</span>
+                {prevRank.has(s.id) && prevRank.get(s.id) !== i && (
+                  <span className={`rank-move ${i < (prevRank.get(s.id) as number) ? 'up' : 'down'}`} aria-label={i < (prevRank.get(s.id) as number) ? 'moved up' : 'moved down'}>
+                    {i < (prevRank.get(s.id) as number) ? '▲' : '▼'}
+                  </span>
+                )}
                 <Character id={p?.characterId ?? 0} color={p?.color || '#F33B24'} size={44} mood={i === 0 ? 'celebrating' : 'idle'} accessory={p?.accessory} />
                 <span className="sr-answer">{p?.name || s.id}{p?.isBot ? ' 🤖' : ''}{s.delta ? <span className="mono" style={{ opacity: .75 }}> · +{s.delta} this round</span> : null}</span>
                 <span className="sr-points"><RollingNumber value={s.score} /></span>
@@ -1036,6 +1295,15 @@ function RevealBody({ view, humour, nowFn }: { view: any; humour: boolean; nowFn
         {reveal.correctDisplay && <span className="chip" style={{ background: 'var(--butter)' }}>{reveal.correctDisplay}</span>}
         {snackLine && <span className="snack-line">“{snackLine}”</span>}
       </div>
+      {reveal.boss && (
+        <div className={`boss-banner-reveal ${reveal.boss.defeated ? 'defeated' : ''}`} role="status">
+          👹 Boss damage: <strong>{reveal.boss.damage} / {reveal.boss.needed}</strong> — {reveal.boss.defeated ? `DEFEATED! Everyone correct earned +50 teamwork bonus 🎉 (${reveal.boss.correctCount} heroes landed hits)` : `boss survives (${reveal.boss.correctCount} hits) — no points lost, try again next round!`}
+          <div className="boss-hp"><span style={{ width: `${Math.min(100, (reveal.boss.damage / Math.max(1, reveal.boss.needed)) * 100)}%` }} /></div>
+        </div>
+      )}
+      {reveal.comeback?.length > 0 && (
+        <div className="comeback-banner" role="status">🔥 Comeback smashed by <strong>{reveal.comeback.map((pid: string) => byId[pid]?.name || 'someone').join(', ')}</strong> — +100 bonus, zero risk taken. This is the way.</div>
+      )}
       {reveal.steal && (
         <div className="steal-banner" role="status">
           🔥 <strong>{byId[reveal.steal.bettorId]?.name || 'Someone'}</strong> bet on outscoring <strong>{byId[reveal.steal.targetId]?.name || 'the leader'}</strong> —{' '}

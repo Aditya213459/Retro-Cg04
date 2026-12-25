@@ -3,8 +3,24 @@
 
 const ARTICLE_RE = /^(the|a|an)\s+/i;
 
+const DEVANAGARI_RE = /[\u0900-\u097F]/;
 export function stripDiacritics(s: string): string {
-  return s.normalize('NFKD').replace(/[̀-ͯ]/g, '');
+  // Hindi/Devanagari combining vowel signs are meaning-bearing — never strip
+  // them. Latin accents still fold (Zürich -> zurich) via NFKD + mark removal.
+  if (DEVANAGARI_RE.test(s)) return s.normalize('NFC');
+  return s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+}
+
+const PROFANITY = ['fuck','shit','bitch','bastard','asshole','motherfucker','chutiya','madarchod','bhosdike','gaand','randi','harami'];
+/** Mask obvious profanity in player-visible text (names, custom answers). */
+export function maskProfanity(input: unknown): string {
+  let out = String(input ?? '');
+  for (const w of PROFANITY) out = out.replace(new RegExp(`\\b${w}\\b`, 'gi'), '*'.repeat(Math.max(3, w.length - 2)));
+  return out;
+}
+export function containsProfanity(input: unknown): boolean {
+  const low = String(input ?? '').toLowerCase();
+  return PROFANITY.some((w) => new RegExp(`\\b${w}\\b`).test(low));
 }
 
 /** Lowercase, unicode-normalised, punctuation/whitespace-collapsed text. */
@@ -14,7 +30,7 @@ export function normalizeAnswer(input: unknown): string {
   s = stripDiacritics(s).toLowerCase();
   s = s.replace(/&/g, ' and ');
   s = s.replace(/[''`]/g, '');
-  s = s.replace(/[^a-z0-9]+/g, ' ');
+  s = s.replace(/[^\p{L}\p{N}]+/gu, ' '); // \p{L} keeps Hindi etc. alive
   s = s.trim().replace(/\s+/g, ' ');
   return s;
 }
@@ -43,11 +59,52 @@ export const ALIAS_MAP: Record<string, string> = {
   'h2o': 'water', 'sodium chloride': 'salt',
   'dr apj abdul kalam': 'apj abdul kalam', 'a p j abdul kalam': 'apj abdul kalam',
   gandhi: 'mahatma gandhi',
+  // Indian city renames + Hindi (Devanagari & roman) equivalents
+  bangalore: 'bengaluru', madras: 'chennai', bombay: 'mumbai', calcutta: 'kolkata',
+  poona: 'pune', trivandrum: 'thiruvananthapuram', mysore: 'mysuru', mangalore: 'mangaluru',
+  baroda: 'vadodara', allahabad: 'prayagraj', orissa: 'odisha', uttaranchal: 'uttarakhand',
+  pondicherry: 'puducherry', bharat: 'india',
+  'भारत': 'india', 'दिल्ली': 'delhi', 'नई दिल्ली': 'delhi', 'मुंबई': 'mumbai',
+  'कोलकाता': 'kolkata', 'चेन्नई': 'chennai', 'बेंगलुरु': 'bengaluru', 'बंगलौर': 'bengaluru',
+  'पुणे': 'pune', 'जयपुर': 'jaipur', 'लखनऊ': 'lucknow', 'पटना': 'patna', 'रायपुर': 'raipur',
+  'भोपाल': 'bhopal', 'इंदौर': 'indore', 'नागपुर': 'nagpur', 'अहमदाबाद': 'ahmedabad',
+  'हैदराबाद': 'hyderabad', 'सूरत': 'surat', 'वाराणसी': 'varanasi', 'प्रयागराज': 'prayagraj',
+  'अमेरिका': 'united states', 'ब्रिटेन': 'united kingdom', 'रूस': 'russia', 'चीन': 'china',
+  'जापान': 'japan', 'ऑस्ट्रेलिया': 'australia', 'कनाडा': 'canada', 'जर्मनी': 'germany',
+  'फ्रांस': 'france', 'इटली': 'italy', 'स्पेन': 'spain', 'मक्का': 'mecca',
+  // common abbreviations / short forms
+  'u s s r': 'soviet union', 'washington dc': 'washington', 'dc': 'washington',
+  'l a': 'los angeles', 'ny': 'new york', 's f': 'san francisco',
+  'st louis': 'saint louis', 'mt fuji': 'mount fuji', 'mt titlis': 'mount titlis',
+  'kilometres': 'kilometer', 'metres': 'meters', 'litres': 'liters',
+  'mom': 'mother', 'mum': 'mother', 'dad': 'father', 'sire': 'father',
+  'kid': 'child', 'children': 'child', 'kids': 'child',
+  'photo': 'photograph', 'pic': 'photograph', 'bike': 'bicycle', 'cycle': 'bicycle',
+  'aeroplane': 'airplane', 'plane': 'airplane', 'flight': 'airplane',
+  'mobile': 'phone', 'cellphone': 'phone', 'telephone': 'phone',
+  'automobile': 'car', 'vehicle': 'car',
+  'big': 'large', 'huge': 'large', 'enormous': 'large',
+  'rapid': 'fast', 'quick': 'fast', 'swift': 'fast',
+  'begin': 'start', 'commence': 'start',
+  'purchase': 'buy', 'acquire': 'buy',
+  'observe': 'watch', 'view': 'watch', 'see': 'watch',
+  'assist': 'help', 'aid': 'help',
+  'locate': 'find', 'discover': 'find', 'identify': 'find',
+  'educator': 'teacher', 'instructor': 'teacher',
+  'physician': 'doctor', 'surgeon': 'doctor',
+  'author': 'writer', 'novelist': 'writer',
+  'poet': 'writer',
+  'kingdom': 'realm',
 };
 
 export function canonicalize(input: unknown): string {
   const n = normalizeNoArticle(input);
   if (ALIAS_MAP[n]) return ALIAS_MAP[n];
+  // per-token aliases (e.g. 'भारत देश' -> 'india देश' -> folded below if exact bank hit)
+  if (n.includes(' ')) {
+    const mapped = n.split(' ').map((w) => ALIAS_MAP[w] || w).join(' ');
+    if (mapped !== n) return mapped;
+  }
   // crude singular/plural fold for trailing s (words longer than 3 chars)
   if (n.length > 3 && n.endsWith('s') && !n.endsWith('ss') && !n.endsWith('us')) {
     const singular = n.slice(0, -1);
@@ -84,7 +141,7 @@ export function fuzzyEquals(a: string, b: string): boolean {
   const ca = canonicalize(a), cb = canonicalize(b);
   if (!ca || !cb) return false;
   if (ca === cb) return true;
-  const minLen = Math.min(ca.replace(/ /g, '').length, cb.replace(/ /g, '').length);
+  const minLen = Math.min([...ca.replace(/ /g, '')].length, [...cb.replace(/ /g, '')].length);
   if (minLen <= 3) return false;
   const dist = levenshtein(ca, cb);
   if (minLen === 4) return dist <= 1 && ca[0] === cb[0] && ca[ca.length - 1] === cb[cb.length - 1];
@@ -101,6 +158,12 @@ export function matchAccepted(raw: unknown, accepted: string[]): string | null {
   const c = canonicalize(raw);
   if (!c) return null;
   for (const acc of accepted) if (canonicalize(acc) === c) return acc;
+  // word-order-insensitive token match (conservative: same words, any order)
+  const tokC = canonicalize(c).split(' ').filter(Boolean).sort().join(' ');
+  for (const acc of accepted) {
+    const tokA = canonicalize(acc).split(' ').filter(Boolean).sort().join(' ');
+    if (tokA && tokA === tokC) return acc;
+  }
   for (const acc of accepted) if (fuzzyEquals(String(raw), acc)) return acc;
   return null;
 }

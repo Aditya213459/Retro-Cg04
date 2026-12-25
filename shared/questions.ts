@@ -7,6 +7,7 @@ import {
   COUNTRIES, ANIMALS, FOODS, CITIES, SPORTS, FRUITS, ELEMENTS, FACTS,
   ESTIMATES, BRIDGES, BLUFFS, TIMELINE_EVENTS, WHO_PROMPTS, ODD_GROUPS,
   PIXEL_SHAPES, INDIA_STATES, SANTA_MCQS, SANTA_CAROLS, SANTA_NAUGHTY, uniq,
+  EMOJI_DECODES, SECRET_CATEGORIES, DRAW_WORDS, MEMORY_SCENES, SOUND_KINDS,
 } from './data';
 import { makeRng, shuffled, pick, hashString } from './validation';
 
@@ -14,7 +15,9 @@ export type ModeId =
   | 'odd-mind' | 'brain-bridge' | 'estimate' | 'bluff' | 'category-chaos'
   | 'survival' | 'chain' | 'who-knows' | 'pixel' | 'timeline'
   | 'odd-one' | 'higher-lower' | 'two-truths' | 'speed' | 'mind-wars'
-  | 'fake-friend' | 'santa-sack';
+  | 'fake-friend' | 'santa-sack'
+  | 'emoji-decoder' | 'reverse-trivia' | 'secret-category' | 'drawing-disaster'
+  | 'memory-mayhem' | 'boss-battle' | 'story-builder' | 'sound-detective';
 
 export interface ModeMeta {
   id: ModeId; name: string; tagline: string; how: string; color: string; duration: number;
@@ -38,6 +41,14 @@ export const MODES: ModeMeta[] = [
   { id: 'mind-wars', name: 'Mind Wars', tagline: 'The flagship mixed tournament', how: 'Ten rounds, every mechanic, power-ups and a comeback finale.', color: '#171717', duration: 20 },
   { id: 'fake-friend', name: 'Fake Friend', tagline: 'One faker hides among you', how: 'Answer quick questions about the featured player. One secret saboteur tries to blend in — unmask them at the vote!', color: '#FF91B8', duration: 20 },
   { id: 'santa-sack', name: "Santa's Sack", tagline: 'Christmas gifts, coal and carols', how: 'Answer Christmas questions, guess emoji carols and judge naughty-or-nice. Correct answers win mystery gifts!', color: '#F33B24', duration: 25 },
+  { id: 'emoji-decoder', name: 'Emoji Decoder', tagline: 'Read the emoji, name the thing', how: 'An emoji sequence hides a movie, phrase or place. Decode it and type the answer.', color: '#FF91B8', duration: 25 },
+  { id: 'reverse-trivia', name: 'Reverse Trivia', tagline: 'Given the answer, find the question', how: 'We give you the answer. Pick the question it belongs to.', color: '#244BFF', duration: 20 },
+  { id: 'secret-category', name: 'Secret Category', tagline: 'Spot the hidden connection', how: 'Three examples share a secret category. Discover it from the options.', color: '#52B86A', duration: 20 },
+  { id: 'drawing-disaster', name: 'Drawing Disaster', tagline: 'Sketch it, friends guess it', how: 'One player draws in secret while everyone else guesses. Fast guesses and a readable sketch both score.', color: '#FFDA45', duration: 45 },
+  { id: 'memory-mayhem', name: 'Memory Mayhem', tagline: 'See the scene, remember the details', how: 'A picture flashes for a few seconds, then vanishes. Answer from memory!', color: '#F33B24', duration: 25 },
+  { id: 'boss-battle', name: 'Boss Battle', tagline: 'Team up to beat the boss', how: 'Everyone answers together: each correct answer damages the boss. Defeat it for a team bonus — nobody loses points.', color: '#171717', duration: 20 },
+  { id: 'story-builder', name: 'Story Builder', tagline: 'One sentence each, one ridiculous story', how: 'Continue the starter sentence with your own line. Longer, unique sentences score more.', color: '#FF91B8', duration: 30 },
+  { id: 'sound-detective', name: 'Sound Detective', tagline: 'Hear it, name it', how: 'Listen to an original synthesized sound and identify what made it.', color: '#52B86A', duration: 20 },
 ];
 
 export const modeMeta = (id: ModeId) => MODES.find((m) => m.id === id) ?? MODES[0];
@@ -91,6 +102,9 @@ export interface Question {
   starter?: string;
   choices?: string[];               // who-knows
   subtype?: string;                 // santa-sack / fake-friend round kinds
+  scene?: string[];                 // memory-mayhem flash scene
+  soundKind?: string;               // sound-detective synthesized sound id
+  drawWord?: string;                // drawing-disaster secret word (server only)
 }
 
 const FALSE_STATEMENTS = [
@@ -362,6 +376,83 @@ export function buildQuestion(
     case 'santa-sack': {
       return buildSantaQuestion(rng, 'mcq', used);
     }
+    case 'emoji-decoder': {
+      const e = fresh(EMOJI_DECODES, (x) => x.emoji);
+      return {
+        id: `emoji-${hashString(e.emoji)}`, mode, category: e.cat, difficulty: 2,
+        prompt: e.emoji, accepted: e.answers, answer: e.answers[0],
+        why: e.why, hint: 'Read the emojis left to right, literally.',
+      };
+    }
+    case 'reverse-trivia': {
+      const fact = pick(FACTS.filter((f) => f.diff <= 2), rng);
+      const others = shuffled(FACTS.filter((f) => f.a !== fact.a && f.q !== fact.q), rng).slice(0, 3).map((f) => f.q);
+      const options = shuffled([fact.q, ...others], rng);
+      return {
+        id: `rev-${hashString(fact.q)}`, mode, category: fact.cat, difficulty: 2,
+        prompt: `The answer is \u201c${fact.a}\u201d. Which question was it answering?`,
+        options, answer: fact.q, why: `${fact.q} Answer: ${fact.a}.`, hint: 'Match the answer to its question.',
+      };
+    }
+    case 'secret-category': {
+      const g = fresh(SECRET_CATEGORIES, (x) => x.items.join(','));
+      const cats = [g.category, ...shuffled(SECRET_CATEGORIES.filter((x) => x.category !== g.category), rng).slice(0, 3).map((x) => x.category)];
+      return {
+        id: `secret-${hashString(g.items.join(','))}`, mode, category: 'Connections', difficulty: 2,
+        prompt: `These three share a secret category: ${g.items.join(' \u00b7 ')}. What is it?`,
+        options: shuffled(cats, rng), answer: g.category, why: g.why, hint: 'What do all three have in common?',
+      };
+    }
+    case 'drawing-disaster': {
+      const d = fresh(DRAW_WORDS, (x) => x.word);
+      return {
+        id: `draw-${hashString(d.word)}`, mode, category: d.cat, difficulty: 2,
+        prompt: `Guess the drawing! Category: ${d.cat}.`,
+        accepted: [d.word], answer: d.word, drawWord: d.word,
+        hint: d.hint, why: `The drawing was supposed to be a ${d.word}.`,
+      };
+    }
+    case 'memory-mayhem': {
+      const sc = fresh(MEMORY_SCENES, (x) => x.question);
+      return {
+        id: `mem-${hashString(sc.question)}`, mode, category: sc.cat, difficulty: 2,
+        prompt: sc.question, scene: sc.scene, options: sc.options, answer: sc.answer,
+        why: sc.why, hint: 'Picture flashes for 6 seconds — burn it into memory!',
+      };
+    }
+    case 'boss-battle': {
+      const q = mcqFromFact(rng, 2);
+      q.mode = 'boss-battle';
+      return q;
+    }
+    case 'sound-detective': {
+      const sk = fresh(SOUND_KINDS, (x) => x.id);
+      return {
+        id: `sound-${sk.id}`, mode, category: 'Sounds', difficulty: 2,
+        prompt: 'Listen closely… what made that sound?',
+        soundKind: sk.id, options: sk.options, answer: sk.answer,
+        why: sk.why, hint: 'Use the replay button if you missed it.',
+      };
+    }
+    case 'story-builder': {
+      const starters = [
+        'The cat who refused to pay taxes',
+        'A robot opened a tea stall',
+        'The train that went to the Moon',
+        'A dragon with stage fright',
+        'The last mango in the village',
+        'A penguin at the beach party',
+        'The library that books itself',
+        'A monkey who found Wi-Fi',
+      ];
+      const st = pick(starters, rng);
+      return {
+        id: `story-${hashString(st)}`, mode, category: 'Creativity', difficulty: 1,
+        prompt: `Continue the story: \u201c${st}…\u201d Write one great sentence.`,
+        answer: st, why: 'The full ridiculous story unfolds in the reveal!',
+        hint: 'Specific beats generic. Weird beats boring.',
+      };
+    }
     default: {
       const q = mcqFromFact(rng, 2);
       q.mode = mode;
@@ -414,6 +505,14 @@ export function poolCounts(): PoolStat[] {
     { mode: 'speed', base: FACTS.filter((f) => f.diff === 1).length, playable: FACTS.filter((f) => f.diff === 1).length, note: 'easy curated facts under time pressure' },
     { mode: 'fake-friend', base: FACTS.length, playable: FACTS.length, note: 'text questions anyone can attempt; roles change the stakes' },
     { mode: 'santa-sack', base: SANTA_MCQS.length + SANTA_CAROLS.length + SANTA_NAUGHTY.length, playable: SANTA_MCQS.length + SANTA_CAROLS.length + SANTA_NAUGHTY.length, note: 'seasonal Christmas set: MCQs + emoji carols + naughty-or-nice' },
+    { mode: 'emoji-decoder', base: EMOJI_DECODES.length, playable: EMOJI_DECODES.length, note: 'emoji sequences hiding movies, phrases and places' },
+    { mode: 'reverse-trivia', base: FACTS.length, playable: FACTS.length, note: 'answer-first: pick which question the answer belongs to' },
+    { mode: 'secret-category', base: SECRET_CATEGORIES.length, playable: SECRET_CATEGORIES.length, note: 'three examples, one hidden category' },
+    { mode: 'drawing-disaster', base: DRAW_WORDS.length, playable: DRAW_WORDS.length, note: 'one human draws, everyone guesses (server-relayed strokes)' },
+    { mode: 'memory-mayhem', base: MEMORY_SCENES.length, playable: MEMORY_SCENES.length, note: '6-second flash scenes, then recall questions' },
+    { mode: 'boss-battle', base: FACTS.length, playable: FACTS.length, note: 'cooperative: every correct answer damages the boss' },
+    { mode: 'story-builder', base: 8, playable: 8, note: 'collaborative one-sentence stories from starter prompts' },
+    { mode: 'sound-detective', base: SOUND_KINDS.length, playable: SOUND_KINDS.length, note: 'original synthesized sounds via Web Audio' },
   ] as PoolStat[]).map((p) => {
     if (p.mode === 'higher-lower') {
       const n = p.base; p.playable = (n * (n - 1)) / 2;

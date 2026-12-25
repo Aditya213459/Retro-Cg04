@@ -5,6 +5,7 @@ import type { Profile } from '../progression';
 import {
   localDateKey, shiftDateKey, isHolidaySeason, topRival, STREAK_HATS,
   daysBetweenKeys, istDateKey, levelFromXp, xpForLevel, overallBest, tierForScore, albumRarity,
+  recommendMode, skillRank, currentSeason, seasonGames, weeklyMissions, performanceAnalytics,
 } from '../progression';
 import { MODES, modeMeta } from '../../shared/questions';
 import { t } from '../i18n';
@@ -14,6 +15,9 @@ const COLORS = ['#F33B24', '#244BFF', '#52B86A', '#FFDA45', '#FF91B8', '#171717'
 const ACCESSORIES = [
   { id: 'none', label: 'None' }, { id: 'cap', label: 'Cap' }, { id: 'bow', label: 'Bow' },
   { id: 'shades', label: 'Shades' }, { id: 'star', label: 'Star' }, { id: 'medal', label: 'Medal' },
+  { id: 'headphones', label: '🎧 Headphones' }, { id: 'tiara', label: '👑 Tiara' }, { id: 'flower', label: '🌸 Flower' },
+  { id: 'wizard', label: '🧙 Wizard hat' }, { id: 'scarf', label: '🧣 Scarf' }, { id: 'mohawk', label: '💙 Mohawk' },
+  { id: 'glasses', label: '👓 Glasses' }, { id: 'party', label: '🎉 Party hat' },
 ];
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const SPEECH: Record<number, string[]> = {
@@ -41,13 +45,17 @@ const MODE_DIFFICULTY: Record<string, number> = {
   'odd-mind': 2, 'brain-bridge': 2, estimate: 2, bluff: 3, 'category-chaos': 2, survival: 3,
   chain: 2, 'who-knows': 1, pixel: 3, timeline: 2, 'odd-one': 1, 'higher-lower': 1,
   'two-truths': 2, speed: 2, 'mind-wars': 2, 'fake-friend': 3, 'santa-sack': 1,
+  'emoji-decoder': 2, 'reverse-trivia': 2, 'secret-category': 2, 'drawing-disaster': 1,
+  'memory-mayhem': 2, 'boss-battle': 1, 'story-builder': 1, 'sound-detective': 1,
 };
 const MODE_EMOJI: Record<string, string> = {
   'odd-mind': '💬', 'brain-bridge': '🌉', estimate: '🎯', bluff: '🤥', 'category-chaos': '🌀',
   survival: '🏝️', chain: '🔗', 'who-knows': '🧠', pixel: '🖼️', timeline: '🕰️', 'odd-one': '👀',
   'higher-lower': '⬆️', 'two-truths': '🤐', speed: '⚡', 'mind-wars': '⭐', 'fake-friend': '👺', 'santa-sack': '🎅',
+  'emoji-decoder': '🔤', 'reverse-trivia': '🔁', 'secret-category': '🕵️', 'drawing-disaster': '🎨',
+  'memory-mayhem': '🧩', 'boss-battle': '👹', 'story-builder': '📖', 'sound-detective': '👂',
 };
-const SPOTLIGHT_MODES = ['fake-friend', 'speed', 'survival', 'pixel', 'timeline', 'odd-one'];
+const SPOTLIGHT_MODES = ['fake-friend', 'speed', 'survival', 'pixel', 'timeline', 'odd-one', 'boss-battle', 'emoji-decoder', 'drawing-disaster'];
 const CHALLENGE_MSGS = [
   'Arre, beat my OFFBEAT score if you can 😏 Same questions, same chaos:',
   'Same questions, same chaos — prove you are smarter than me 🔗',
@@ -219,6 +227,9 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
     try { return localStorage.getItem('offbeat-mode-vote-v1'); } catch { return null; }
   });
   const [burst, setBurst] = useState(0);
+  const [recPlayers, setRecPlayers] = useState(2);
+  const [recMinutes, setRecMinutes] = useState(10);
+  const [guidedSeen, setGuidedSeen] = useState(() => { try { return !!localStorage.getItem('offbeat-guided-v1'); } catch { return true; } });
   const [spotMode] = useState(() => {
     try {
       const saved = localStorage.getItem('offbeat-mode-vote-v1');
@@ -553,7 +564,7 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
         <header className="home-topbar">
           <div className="topbar-left">
             <button type="button" className="avatar-menu-btn" onClick={() => { setMenuOpen((v) => !v); sfx('click'); }} aria-haspopup="menu" aria-expanded={menuOpen}>
-              <Character id={profile.characterId} color={profile.color} accessory={profile.accessory} size={38} mood="happy" />
+              <Character id={profile.characterId} color={profile.color} accessory={profile.accessory} glasses={profile.glasses} size={38} mood={(profile.signatureMood || 'happy') as any} />
               <span className="avatar-name">{profile.name.trim() || 'Player'}</span>
               {profile.title && <span className="chip title-chip">{profile.title}</span>}
               <span aria-hidden>▾</span>
@@ -574,6 +585,8 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
                 {menuItem('📊 ' + t(lang, 'stats'), () => onOpenPanel('stats'))}
                 {menuItem('🎭 ' + t(lang, 'characters'), () => onOpenPanel('characters'))}
                 {menuItem('📦 Question packs', () => onOpenPanel('packs'))}
+                {menuItem('👥 Friends & squads', () => onOpenPanel('social'))}
+                {menuItem('🎒 Offline practice & adventure', () => onOpenPanel('practice'))}
                 {menuItem('🛠 Admin & question pool', () => onOpenPanel('admin'))}
                 {menuItem('⚙️ ' + t(lang, 'settings'), () => onOpenPanel('settings'))}
                 <label className="menu-item menu-lang">
@@ -634,6 +647,8 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
             {streakNow > 0 && <span className="chip ribbon-chip">🔥 {streakNow} day{streakNow === 1 ? '' : 's'}</span>}
             {goldCount > 0 && <span className="chip ribbon-chip">🥇 {goldCount} Gold best{goldCount === 1 ? '' : 's'}</span>}
             {freshCount > 0 && <span className="chip ribbon-chip fresh-chip">🆕 {freshCount} fresh questions</span>}
+            <span className="chip ribbon-chip" title="Skill-based rank from accuracy, wins and XP — cosmetics never affect it">{skillRank(profile).icon} {skillRank(profile).label}</span>
+            <span className="chip ribbon-chip">{currentSeason().icon} {currentSeason().label.split(' Season')[0]}</span>
           </div>
           <div className="hero-stage" aria-hidden="false">
             <button type="button" className="home-char bob-a" onClick={() => pokeChar(0)} aria-label="Squarelet says hello">
@@ -649,6 +664,20 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
             {burst > 0 && <span key={burst} className="char-burst" aria-hidden="true">✨💥⭐</span>}
           </div>
           <p className="hand-note">psst — tap the characters. they talk.</p>
+          <div className="playground" aria-hidden="true">
+            <button type="button" className="walker w1" onClick={() => pokeChar(6)} aria-label="Bookworm says hello">
+              <Character id={6} color="#52B86A" size={46} mood="thinking" />
+            </button>
+            <button type="button" className="walker w2" onClick={() => pokeChar(13)} aria-label="Query says hello">
+              <Character id={13} color="#244BFF" size={42} mood="surprised" />
+            </button>
+            <button type="button" className="walker w3" onClick={() => pokeChar(10)} aria-label="Eyeball says hello">
+              <Character id={10} color="#FF91B8" size={44} mood="happy" />
+            </button>
+            <button type="button" className="walker w4" onClick={() => pokeChar(15)} aria-label="Prof Tiny says hello">
+              <Character id={15} color="#171717" size={40} mood="proud" />
+            </button>
+          </div>
         </section>
 
         {/* ---------- grid: phone = play → odd → streak → headline/wanted → album → classifieds; PC = 3 columns ---------- */}
@@ -722,6 +751,65 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
                 <button type="button" className="btn btn-sm btn-cobalt" disabled={busy} onClick={() => { sfx('click'); void onJoin(recentRoom.code, undefined, profile); }}>Rejoin</button>
               </div>
             )}
+
+            {profile.games === 0 && !guidedSeen && (
+              <section className="paper-card guided-card" aria-label="Guided first match">
+                <h2 className="card-title">🎓 New here? Start with a guided match</h2>
+                <p style={{ fontWeight: 600, margin: '4px 0 10px' }}>17+ games is a lot — so don&apos;t pick one yet. Mind Wars in 3 gentle rounds vs friendly bots teaches every mechanic. You can&apos;t break anything.</p>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button type="button" className="btn btn-vermilion btn-sm" disabled={busy}
+                    onClick={() => { try { localStorage.setItem('offbeat-guided-v1', '1'); } catch { /* ignore */ } setGuidedSeen(true); if (!profile.name.trim()) { setGameMode('mind-wars'); setIntent('game'); } else onCreate({ mode: 'mind-wars', rounds: 3, botsEnabled: true, practiceBots: 2, difficulty: 1 }, profile, true); }}>
+                    ▶ Guided first match (3 rounds)
+                  </button>
+                  <button type="button" className="btn btn-text btn-sm" onClick={() => { try { localStorage.setItem('offbeat-guided-v1', '1'); } catch { /* ignore */ } setGuidedSeen(true); }}>I know my way around</button>
+                </div>
+              </section>
+            )}
+
+            <section className="paper-card recommend-card" aria-label="Recommended for your group">
+              <h2 className="card-title">🧭 For your group</h2>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'end', marginTop: 6 }}>
+                <div className="field" style={{ margin: 0 }}>
+                  <label htmlFor="rec-players">Players</label>
+                  <select id="rec-players" className="select" style={{ width: 90 }} value={recPlayers} onChange={(e) => setRecPlayers(Number(e.target.value))}>
+                    {[1, 2, 3, 4, 6, 8, 12].map((n) => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                </div>
+                <div className="field" style={{ margin: 0 }}>
+                  <label htmlFor="rec-mins">Minutes</label>
+                  <select id="rec-mins" className="select" style={{ width: 100 }} value={recMinutes} onChange={(e) => setRecMinutes(Number(e.target.value))}>
+                    {[5, 10, 15, 20, 30].map((n) => <option key={n} value={n}>{n} min</option>)}
+                  </select>
+                </div>
+                {(() => {
+                  const rec = recommendMode(profile, recPlayers, recMinutes);
+                  const meta = modeMeta(rec.mode as any);
+                  return (
+                    <span role="status" style={{ fontWeight: 700 }}>
+                      {MODE_EMOJI[rec.mode] || '🎮'} <strong>{meta.name}</strong> — <span style={{ opacity: .8 }}>{rec.why}</span>
+                    </span>
+                  );
+                })()}
+                <button type="button" className="btn btn-sm btn-cobalt" disabled={busy}
+                  onClick={() => { const rec = recommendMode(profile, recPlayers, recMinutes); playGame(rec.mode, recPlayers === 1); }}>
+                  Play it →
+                </button>
+              </div>
+              <p className="field-hint" style={{ marginTop: 6 }}>Based on your best scores and honest heuristics — solo-with-bots when it&apos;s just you, a room when friends are coming.</p>
+            </section>
+
+            <section className="paper-card missions-card" aria-label="Weekly missions">
+              <h2 className="card-title">🎯 This week&apos;s missions <span className="field-hint">· {currentSeason().label} · {seasonGames(profile)} games this season</span></h2>
+              <div className="mission-list">
+                {weeklyMissions(profile).map((m) => (
+                  <div key={m.id} className={`mission-row ${m.done ? 'done' : ''}`}>
+                    <span aria-hidden>{m.icon}</span>
+                    <span style={{ flex: 1, fontWeight: 700 }}>{m.label}</span>
+                    <span className="mono">{m.cur}/{m.goal} {m.done ? '✓' : ''}</span>
+                  </div>
+                ))}
+              </div>
+            </section>
 
             <div className="special-modes mode-cards">
               {holiday && (
@@ -1045,6 +1133,8 @@ export default function Home({ profile, onSaveProfile, onCreate, onJoin, onQuick
           <button type="button" className="btn btn-text" onClick={() => onOpenPanel('stats')}>{t(lang, 'stats')}</button>
           <button type="button" className="btn btn-text" onClick={() => onOpenPanel('characters')}>{t(lang, 'characters')}</button>
           <button type="button" className="btn btn-text" onClick={() => onOpenPanel('packs')}>Question packs</button>
+          <button type="button" className="btn btn-text" onClick={() => onOpenPanel('social')}>👥 Friends</button>
+          <button type="button" className="btn btn-text" onClick={() => onOpenPanel('practice')}>🎒 Practice offline</button>
           <button type="button" className="btn btn-text" onClick={() => onOpenPanel('admin')}>Admin &amp; question pool</button>
           <button type="button" className="btn btn-text" onClick={() => onOpenPanel('settings')}>{t(lang, 'settings')}</button>
         </nav>

@@ -11,14 +11,14 @@ import crypto from 'crypto';
 import { Server as SocketServer } from 'socket.io';
 import {
   normalizeAnswer, canonicalize, matchAccepted, matchBank, parseNumeric,
-  estimateScore, speedBonus, makeRng, hashString, shuffled, pick,
+  estimateScore, speedBonus, makeRng, hashString, shuffled, pick, maskProfanity,
 } from '../shared/validation';
 import {
   buildQuestion, dailyQuestions, modeMeta, poolCounts, totalPlayableQuestions,
   CATEGORY_BANKS, type ModeId, type Question,
   buildSantaQuestion, type SantaKind,
 } from '../shared/questions';
-import { BLUFFS } from '../shared/data';
+import { BLUFFS, FACTS } from '../shared/data';
 
 const PORT = Number(process.env.PORT || 3001);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -33,8 +33,8 @@ const io = new SocketServer(httpServer, { cors: { origin: '*' }, pingInterval: 2
 const now = () => Date.now();
 const uid = (n = 8) => crypto.randomBytes(n).toString('hex').slice(0, n);
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, isFinite(v) ? v : lo));
-const cleanName = (v: any) => String(v ?? '').replace(/[<>&"']/g, '').trim().slice(0, 24) || 'Player';
-const cleanText = (v: any, max = 140) => String(v ?? '').replace(/[<>&"']/g, '').trim().slice(0, max);
+const cleanName = (v: any) => maskProfanity(String(v ?? '').replace(/[<>&"']/g, '').trim().slice(0, 24)) || 'Player';
+const cleanText = (v: any, max = 140) => maskProfanity(String(v ?? '').replace(/[<>&"']/g, '').trim().slice(0, max));
 const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
 const IST_OFFSET = 330 * 60000;
 function istDateKey(ms = now()): string { return new Date(ms + IST_OFFSET).toISOString().slice(0, 10); }
@@ -56,6 +56,7 @@ function genCode(): string {
 const VALID_MODES: ModeId[] = [
   'odd-mind', 'brain-bridge', 'estimate', 'bluff', 'category-chaos', 'survival',
   'chain', 'who-knows', 'pixel', 'timeline', 'odd-one', 'higher-lower', 'two-truths', 'speed', 'mind-wars', 'fake-friend', 'santa-sack',
+  'emoji-decoder', 'reverse-trivia', 'secret-category', 'drawing-disaster', 'memory-mayhem', 'boss-battle', 'story-builder', 'sound-detective',
 ];
 
 interface Settings {
@@ -66,6 +67,9 @@ interface Settings {
   language: string; daily: boolean; practiceBots: number; customPackName?: string;
   customPack?: any[] | null;
   publicRoom: boolean; stealEnabled: boolean; wagersEnabled: boolean;
+  comebackEnabled: boolean; adaptiveDifficulty: boolean;
+  teamsEnabled: boolean; teamSize: number;
+  tournamentModes: ModeId[]; tournamentRounds: number;
   challengeSeed?: string;
 }
 
@@ -89,8 +93,17 @@ const defaultSettings = (partial: any = {}): Settings => ({
   daily: !!partial.daily,
   publicRoom: !!partial.publicRoom,
   challengeSeed: partial.challengeSeed ? String(partial.challengeSeed).slice(0, 40) : undefined,
-  stealEnabled: partial.stealEnabled !== false,
-  wagersEnabled: partial.wagersEnabled !== false,
+  // OFFBEAT 2.0: wagering is OFF by default \u2014 skill-based comeback challenges instead.
+  stealEnabled: partial.stealEnabled === true,
+  wagersEnabled: partial.wagersEnabled === true,
+  comebackEnabled: partial.comebackEnabled !== false,
+  adaptiveDifficulty: partial.adaptiveDifficulty !== false,
+  teamsEnabled: !!partial.teamsEnabled,
+  teamSize: clamp(Math.round(partial.teamSize ?? 2), 2, 6),
+  tournamentModes: Array.isArray(partial.tournamentModes)
+    ? partial.tournamentModes.filter((m: string) => VALID_MODES.includes(m as ModeId) && m !== 'mind-wars').slice(0, 8)
+    : [],
+  tournamentRounds: clamp(Math.round(partial.tournamentRounds ?? 1), 1, 3),
   practiceBots: clamp(Math.round(partial.practiceBots ?? 0), 0, 5),
   customPackName: partial.customPack ? String(partial.customPack.name || 'Custom pack').slice(0, 40) : undefined,
   customPack: normalizeCustomPack(partial.customPack),
@@ -120,6 +133,7 @@ type Phase = 'mode-intro' | 'question' | 'reveal' | 'leaderboard';
 
 interface Player {
   id: string; token: string; socketId: string | null; name: string;
+  team?: number | null; accountId?: string | null; lastStrokeAt?: number;
   characterId: number; color: string; accessory: string; title: string;
   ready: boolean; connected: boolean; isBot: boolean; isSpectator: boolean;
   joinedAt: number; score: number; lives: number; eliminated: boolean;
@@ -135,6 +149,8 @@ interface Room {
   match: any | null; emptyTimer: NodeJS.Timeout | null; lastActivity: number;
   matchNumber?: number;
   seenQuestions?: Set<string>;
+  drawRotation?: number;
+  adaptiveLevel?: number;
 }
 
 const rooms = new Map<string, Room>();
@@ -225,6 +241,7 @@ function makePlayer(data: any, isBot = false): Player {
     joinedAt: now(), score: 0, lives: 3, eliminated: false,
     powerups: {}, stats: { rounds: 0, correct: 0, uniques: 0, fastestMs: null, answers: 0 },
     dailyPractice: false, lastReactionAt: 0, graceTimer: null,
+    team: null, accountId: typeof data.accountId === 'string' && data.accountId ? String(data.accountId).slice(0, 32) : null,
   };
 }
 
@@ -233,7 +250,7 @@ function publicPlayer(p: Player) {
   return {
     id: p.id, name: p.name, characterId: p.characterId, color: p.color, accessory: p.accessory, title: p.title,
     ready: p.ready, connected: p.connected, isBot: p.isBot, isSpectator: p.isSpectator,
-    lives: p.lives, eliminated: p.eliminated, score: p.score,
+    lives: p.lives, eliminated: p.eliminated, score: p.score, team: p.team ?? null,
     powerups: { ...p.powerups }, joinedAt: p.joinedAt, stats: { ...p.stats },
     hotStreak: !!(p.stats as any)?.hotStreak, frozen: ((p as any).frozenUntil || 0) > now(),
   };
@@ -249,6 +266,7 @@ function answeredNow(room: Room, viewerId: string): boolean {
   if (!rs) return false;
   if (rs.mode === 'chain') return (rs.chainByPlayer[viewerId]?.length ?? 0) > 0;
   if (rs.mode === 'pixel') return !!rs.pixelFound[viewerId] || (rs.pixelAttempts[viewerId] ?? 0) >= 4;
+  if (rs.mode === 'drawing-disaster') return viewerId === rs.drawerId || !!rs.drawFound[viewerId];
   if (rs.mode === 'speed') return false;
   if (rs.mode === 'who-knows') {
     return rs.stage === 'featured' ? viewerId === rs.featuredId && !!rs.featuredAnswer
@@ -313,6 +331,14 @@ function publicQuestion(room: Room, viewer: Player): any {
     default:
       if (q.options) base.options = q.options;
   }
+  if ((q as any).scene) base.scene = (q as any).scene;
+  if ((q as any).soundKind) base.soundKind = (q as any).soundKind;
+  if (q.mode === 'drawing-disaster') {
+    base.isDrawer = viewer.id === rs.drawerId;
+    base.drawerName = room.players.get(rs.drawerId)?.name || null;
+    if (base.isDrawer) base.drawWord = (q as any).drawWord || q.answer;
+  }
+  if (viewer.isSpectator && rs.audiencePolls) base.audienceCounts = { ...rs.audiencePolls };
   if (q.mode === 'fake-friend') {
     base.fakeStage = rs.stage;
     base.myRole = viewer.id === rs.fakeId ? 'fake' : 'real';
@@ -361,6 +387,22 @@ function buildView(room: Room, viewer: Player): any {
       activeCount: activePlayers(room).filter((p) => !p.eliminated).length,
       question: publicQuestion(room, viewer),
       youAnswered: answeredNow(room, viewer.id),
+      paused: !!m.paused,
+      comebackInfo: (() => {
+        if (!room.settings.comebackEnabled || !m.round || m.phase !== 'question') return null;
+        if (m.roundIndex < 2) return null;
+        const act = activePlayers(room).filter((x) => !x.eliminated).sort((a, b) => b.score - a.score);
+        const leader = act[0];
+        if (!leader || leader.id === viewer.id) return null;
+        const deficit = leader.score - viewer.score;
+        if (deficit < 50) return null;
+        const acceptedThisRound = m.comeback?.[viewer.id]?.roundIndex === m.roundIndex;
+        return {
+          deficit, leaderId: leader.id, leaderName: leader.name,
+          canAccept: !m.comebackUsed?.[viewer.id] && !acceptedThisRound,
+          accepted: acceptedThisRound,
+        };
+      })(),
       standings,
       reveal: m.phase === 'reveal' || m.phase === 'leaderboard' ? m.round.reveal : null,
       history: m.history,
@@ -408,12 +450,17 @@ function toastAll(room: Room, text: string, kind = 'info') {
 }
 
 // ---------------------------------------------------------------- questions
+function effectiveDifficulty(room: Room): number {
+  if (!room.settings.adaptiveDifficulty) return room.settings.difficulty;
+  return clamp(room.settings.difficulty + (room.adaptiveLevel || 0), 1, 3);
+}
+
 function buildOneQuestion(room: Room, mode: ModeId, rng: () => number, used: Set<string>, roundIdx: number): Question {
   let attempts = 0;
   while (attempts++ < 12) {
     const q = buildQuestion(mode, rng, {
       used,
-      difficulty: room.settings.difficulty + (mode === 'survival' ? Math.floor(roundIdx / 4) : 0),
+      difficulty: effectiveDifficulty(room) + (mode === 'survival' ? Math.floor(roundIdx / 4) : 0),
     });
     if (!used.has(q.id) || attempts >= 12) {
       used.add(q.id);
@@ -437,6 +484,20 @@ function buildQuestionList(room: Room): Question[] {
   const rounds = s.mode === 'survival' ? clamp(s.rounds, 5, 15) : s.mode === 'santa-sack' ? 8 : s.rounds;
   const qs: Question[] = [];
 
+  if (s.tournamentModes?.length) {
+    const per = clamp(s.tournamentRounds || 1, 1, 3);
+    const modes = s.tournamentModes.filter((m) => m !== 'mind-wars');
+    for (let bi = 0; bi < modes.length; bi++) {
+      for (let k = 0; k < per; k++) {
+        let useMode: ModeId = modes[bi];
+        if (useMode === 'fake-friend' && activePlayers(room).length < 3) useMode = 'odd-mind';
+        if (useMode === 'bluff' && activePlayers(room).length < 2) useMode = 'brain-bridge';
+        qs.push(maybeImported(room, buildOneQuestion(room, useMode, rng, used, qs.length), rng));
+      }
+    }
+    return qs.slice(0, 20);
+  }
+
   if (s.customPack?.length) {
     const pack = s.customPack;
     const relevant = s.mode === 'mind-wars' ? pack : pack.filter((p: any) => p.mode === s.mode);
@@ -456,8 +517,10 @@ function buildQuestionList(room: Room): Question[] {
 
   if (s.mode === 'mind-wars') {
     const pool: ModeId[] = ['odd-mind', 'brain-bridge', 'estimate', 'bluff', 'category-chaos',
-      'odd-one', 'higher-lower', 'two-truths', 'timeline', 'pixel', 'speed'];
+      'odd-one', 'higher-lower', 'two-truths', 'timeline', 'pixel', 'speed',
+      'emoji-decoder', 'reverse-trivia', 'secret-category', 'memory-mayhem', 'sound-detective', 'boss-battle'];
     if (activePlayers(room).length >= 3) pool.push('who-knows', 'chain');
+    if (activePlayers(room).length >= 2) pool.push('story-builder', 'drawing-disaster');
     let last: ModeId | null = null;
     for (let i = 0; i < rounds; i++) {
       if (i === rounds - 1 && rounds > 2) {
@@ -521,12 +584,19 @@ function startMatch(room: Room) {
       else dailyCompetitive.set(key, true);
     } else if (!room.settings.daily) p.dailyPractice = false;
   }
+  if (room.settings.teamsEnabled) {
+    const members = [...room.players.values()].filter((p) => !p.isSpectator);
+    members.forEach((p, i) => { p.team = i % 2; });
+  } else {
+    for (const p of room.players.values()) p.team = null;
+  }
   room.match = {
     kind: room.settings.mode === 'survival' ? 'survival' : 'points',
     questions, roundIndex: -1, phase: 'mode-intro', phaseEndsAt: 0,
     roundStartedAt: 0, durationMs: 0, round: null, history: [], results: null,
     featuredRotation: 0, tiebreaksUsed: 0, fakeRotation: 0,
     stealUsed: {}, stealBet: null, wagers: {},
+    comeback: {}, comebackUsed: {}, paused: false,
   };
   room.status = 'playing';
   for (const p of room.players.values()) if (p.powerups && room.settings.powerupsEnabled && !p.isBot) { /* inventory in view */ }
@@ -536,7 +606,9 @@ function startMatch(room: Room) {
 
 function newRoundState(q: Question): any {
   return {
-    mode: q.mode, stage: q.mode === 'bluff' ? 'bluff' : q.mode === 'who-knows' ? 'featured' : 'main',
+    mode: q.mode, stage: q.mode === 'bluff' ? 'bluff' : q.mode === 'who-knows' ? 'featured' : q.mode === 'drawing-disaster' ? 'draw' : 'main',
+    drawerId: null, drawFound: {}, drawFoundAt: {}, drawGuesses: {},
+    audiencePolls: {}, audienceVotes: {}, bossDamage: 0,
     submissions: {}, hintsGiven: {}, shields: {}, doubleUsed: {}, secondChanceUsed: {},
     bluffs: {}, picks: {}, placards: [], featuredId: null, featuredAnswer: null, predictions: {},
     chain: q.starter ? [q.starter] : [], chainByPlayer: {}, nextLetter: q.starter ? q.starter.slice(-1).toUpperCase() : null,
@@ -573,6 +645,14 @@ function startRound(room: Room) {
     for (const p of activePlayers(room)) {
       rs.speedState[p.id] = { index: 0, correct: 0, wrong: 0, score: 0, current: buildQuestion('speed', rng, {}), currentAt: now(), done: false };
     }
+  }
+  if (q.mode === 'drawing-disaster') {
+    const members = activePlayers(room).filter((p) => !p.eliminated);
+    const humansList = members.filter((p) => !p.isBot);
+    const poolD = humansList.length ? humansList : members;
+    const drawer = poolD[(room.drawRotation || 0) % Math.max(1, poolD.length)];
+    rs.drawerId = drawer?.id ?? null;
+    room.drawRotation = (room.drawRotation || 0) + 1;
   }
   m.phase = 'mode-intro';
   m.phaseEndsAt = now() + 2600;
@@ -639,6 +719,10 @@ function maybeFinishStageEarly(room: Room) {
       return qq.subtype === 'carol' ? !!matchAccepted(raw, qq.accepted!) : normalizeAnswer(raw) === normalizeAnswer(qq.answer!);
     });
     done = eligible.length > 0 && eligible.every((x) => !!rs.giftPicks[x.id]);
+  }
+  else if (rs.mode === 'drawing-disaster') {
+    const guessers = actives.filter((p) => p.id !== rs.drawerId);
+    done = guessers.length > 0 && guessers.every((p) => !!rs.drawFound[p.id]);
   }
   else if (rs.mode === 'chain') return;
   else done = actives.every((p) => !!rs.submissions[p.id]);
@@ -1008,7 +1092,75 @@ function scoreRound(room: Room) {
       }
       break;
     }
-    default: { // MCQ family: survival, odd-one, higher-lower, two-truths
+    case 'emoji-decoder': {
+      for (const p of actives) {
+        const raw = String(rs.submissions[p.id]?.value ?? '');
+        const hit = raw.trim() ? matchAccepted(raw, q.accepted!) : null;
+        const base = hit ? 60 + speedBonus(elapsedOf(p.id), dur) : 0;
+        const pts = applyPoints(room, p.id, base, rs);
+        if (hit) p.stats.correct += 1;
+        p.stats.answers += raw.trim() ? 1 : 0;
+        commit({ playerId: p.id, answer: raw, correct: !!hit, points: pts, basePoints: base, matched: hit, elapsedMs: elapsedOf(p.id) });
+      }
+      break;
+    }
+    case 'drawing-disaster': {
+      const drawerId = rs.drawerId;
+      const guessers = actives.filter((x) => x.id !== drawerId);
+      let foundCount = 0;
+      for (const p of actives) {
+        if (p.id === drawerId) continue;
+        const found = !!rs.drawFound[p.id];
+        if (found) foundCount += 1;
+        const frac = found ? clamp((rs.drawFoundAt[p.id] - m.roundStartedAt) / dur, 0, 1) : 1;
+        const base = found ? Math.round(100 - frac * 60) : 0;
+        const pts = applyPoints(room, p.id, base, rs);
+        if (found) p.stats.correct += 1;
+        p.stats.answers += (rs.drawGuesses?.[p.id]?.length || 0) > 0 ? 1 : 0;
+        const winning = (rs.drawGuesses?.[p.id] || []).find((g: any) => g.correct);
+        commit({ playerId: p.id, answer: winning?.text || '', correct: found, points: pts, basePoints: base, attempts: rs.drawGuesses?.[p.id]?.length || 0, elapsedMs: found ? rs.drawFoundAt[p.id] - m.roundStartedAt : dur, drew: false });
+      }
+      const drawer = room.players.get(drawerId);
+      if (drawer && actives.some((x) => x.id === drawerId)) {
+        const allFound = guessers.length > 0 && foundCount === guessers.length;
+        const base = foundCount * 40 + (allFound ? 40 : 0);
+        const pts = applyPoints(room, drawerId, base, rs);
+        commit({ playerId: drawerId, answer: `Drew: ${q.answer}`, correct: foundCount > 0, points: pts, basePoints: base, elapsedMs: dur, drew: true });
+      }
+      break;
+    }
+    case 'story-builder': {
+      const texts = new Map(actives.map((x) => [x.id, String(rs.submissions[x.id]?.value ?? '').trim()]));
+      const seen = new Map<string, number>();
+      for (const t of texts.values()) { const k = normalizeAnswer(t); if (k) seen.set(k, (seen.get(k) || 0) + 1); }
+      for (const p of actives) {
+        const raw = texts.get(p.id) || '';
+        const words = raw.split(/\s+/).filter(Boolean).length;
+        const dup = raw && (seen.get(normalizeAnswer(raw)) || 0) > 1;
+        const base = words >= 3 ? (dup ? 20 : clamp(words * 6, 20, 100)) : 0;
+        const pts = applyPoints(room, p.id, base, rs);
+        if (base >= 60) p.stats.correct += 1;
+        p.stats.answers += raw ? 1 : 0;
+        commit({ playerId: p.id, answer: raw || '(blank page)', correct: base >= 60, points: pts, basePoints: base, elapsedMs: elapsedOf(p.id) });
+      }
+      break;
+    }
+    case 'boss-battle': {
+      let damage = 0;
+      for (const p of actives) {
+        const raw = String(rs.submissions[p.id]?.value ?? '');
+        const ok = raw !== '' && normalizeAnswer(raw) === normalizeAnswer(q.answer!);
+        if (ok) damage += 25;
+        const base = ok ? 100 : 0;
+        const pts = applyPoints(room, p.id, base, rs);
+        if (ok) p.stats.correct += 1;
+        p.stats.answers += raw.trim() ? 1 : 0;
+        commit({ playerId: p.id, answer: raw || '(no answer)', correct: ok, points: pts, basePoints: base, bossDamage: ok ? 25 : 0, elapsedMs: elapsedOf(p.id) });
+      }
+      rs.bossDamage = damage;
+      break;
+    }
+    default: { // MCQ family: survival, odd-one, higher-lower, two-truths, reverse-trivia, secret-category, memory-mayhem, sound-detective
       for (const p of actives) {
         const raw = String(rs.submissions[p.id]?.value ?? '');
         let ok = false;
@@ -1035,6 +1187,8 @@ function scoreRound(room: Room) {
 
   // ---- excitement systems: hot streak, steal, wager, santa gifts ----
   let revealSteal: any = null;
+  let revealBoss: any = null;
+  const comebackWinners: string[] = [];
   {
     const byId = new Map(entries.map((e: any) => [e.playerId, e]));
     const adjust = (pid: string, delta: number) => {
@@ -1060,6 +1214,24 @@ function scoreRound(room: Room) {
             if (m.kind !== 'survival') { e.hotBonus = 25; adjust(p.id, 25); toastTo(room, p, '\uD83D\uDD25 Hot streak! +25', 'power'); }
           }
         } else { p.stats.streak = 0; p.stats.hotStreak = false; }
+      }
+    }
+    if (q.mode === 'boss-battle') {
+      const correctPlayers = entries.filter((e: any) => e.correct).map((e: any) => e.playerId);
+      const need = Math.max(1, Math.ceil(actives.filter((x) => !x.isSpectator).length / 2));
+      const defeated = correctPlayers.length >= need;
+      if (defeated) for (const pid of correctPlayers) { const e = byId.get(pid); e.bossBonus = 50; adjust(pid, 50); }
+      revealBoss = { damage: rs.bossDamage || 0, needed: need * 25, defeated, correctCount: correctPlayers.length };
+    }
+    if (room.settings.comebackEnabled && m.comeback) {
+      for (const e of entries) {
+        const acc = m.comeback[e.playerId];
+        if (!acc || acc.roundIndex !== m.roundIndex) continue;
+        m.comebackUsed = m.comebackUsed || {};
+        if (!m.comebackUsed[e.playerId]) {
+          m.comebackUsed[e.playerId] = true;
+          if (e.correct && (e.basePoints || 0) >= 60) { e.comebackBonus = 100; adjust(e.playerId, 100); comebackWinners.push(e.playerId); toastTo(room, room.players.get(e.playerId)!, '\uD83D\uDD25 Comeback challenge smashed! +100 bonus', 'power'); }
+        }
       }
     }
     if (room.settings.stealEnabled && m.stealBet && m.roundIndex === m.questions.length - 2) {
@@ -1116,10 +1288,9 @@ function scoreRound(room: Room) {
                 e.gift = 'give'; e.giftTo = target.id; e.giftPoints = amount;
                 adjust(target.id, amount);
               } else {
-                const tEntry = byId.get(target.id);
-                const amount = tEntry?.points ?? 0;
-                e.gift = 'steal'; e.giftTo = target.id; e.giftPoints = amount;
-                adjust(target.id, -amount); adjust(p.id, amount);
+                // OFFBEAT 2.0 cheer gift: celebrates a rival, takes nothing away.
+                e.gift = 'cheer'; e.giftTo = target.id; e.giftPoints = 50;
+                adjust(target.id, 50); adjust(p.id, 25);
               }
             }
           } else if (pickRec) e.gift = 'none';
@@ -1152,6 +1323,8 @@ function scoreRound(room: Room) {
   if (q.mode === 'who-knows') reveal.featuredAnswer = rs.featuredAnswer ? String(rs.featuredAnswer.value ?? '') : '';
   if (q.mode === 'chain') reveal.chainFinal = rs.chain;
   if (revealSteal) reveal.steal = revealSteal;
+  if (revealBoss) reveal.boss = revealBoss;
+  if (comebackWinners.length) reveal.comeback = comebackWinners;
   if (q.mode === 'fake-friend') {
     reveal.fakeId = rs.fakeId;
     reveal.votes = {};
@@ -1183,6 +1356,7 @@ function scoreRound(room: Room) {
       positionsCorrect: e.positionsCorrect, elapsedMs: e.elapsedMs, speedCorrect: e.speedCorrect,
       gift: e.gift, giftPoints: e.giftPoints, giftTo: e.giftTo, hotBonus: e.hotBonus,
       wagerStake: e.wagerStake, wagerDelta: e.wagerDelta, fakeRole: e.fakeRole, votedFor: e.votedFor, fooled: e.fooled,
+      bossBonus: e.bossBonus, bossDamage: e.bossDamage, comebackBonus: e.comebackBonus, drew: e.drew,
     })),
   });
 }
@@ -1199,6 +1373,10 @@ function correctDisplay(q: Question): string {
     case 'who-knows': return 'Match the featured player';
     case 'timeline': return q.events!.map((e) => `${e.year} · ${e.event}`).join(' → ');
     case 'higher-lower': return q.pair ? `${q.pair.aValue} ${q.pair.unit} vs ${q.pair.bValue} ${q.pair.unit} — ${q.answer}` : '';
+    case 'emoji-decoder': return q.accepted![0];
+    case 'drawing-disaster': return q.answer || '';
+    case 'story-builder': return 'One ridiculous collaborative story';
+    case 'boss-battle': return q.answer || '';
     case 'fake-friend': return q.answer || '';
     case 'santa-sack': return q.subtype === 'carol' ? `\u201C${q.answer}\u201D` : (q.answer || '');
     default: return q.answer || '';
@@ -1295,12 +1473,23 @@ function finishMatch(room: Room) {
   gamesPlayed += 1;
   clearRoomTimers(room);
   const standings = [...room.players.values()]
-    .map((p) => ({ id: p.id, name: p.name, characterId: p.characterId, color: p.color, isBot: p.isBot, isSpectator: p.isSpectator, score: p.score, lives: p.lives, eliminated: p.eliminated, stats: { ...p.stats } }))
+    .map((p) => ({ id: p.id, name: p.name, characterId: p.characterId, color: p.color, isBot: p.isBot, isSpectator: p.isSpectator, score: p.score, lives: p.lives, eliminated: p.eliminated, team: p.team ?? null, stats: { ...p.stats } }))
     .sort((a, b) => (b.eliminated === a.eliminated ? b.score - a.score : a.eliminated ? 1 : -1) || b.lives - a.lives);
   const contenders = standings.filter((s) => !s.isSpectator);
   const topScore = contenders[0]?.score ?? 0;
+  // adaptive difficulty for the next match in this room
+  {
+    const hs = [...room.players.values()].filter((x) => !x.isBot && !x.isSpectator && (x.stats.answers || 0) >= 2);
+    if (hs.length) {
+      const avg = hs.reduce((sum, x) => sum + (x.stats.correct / Math.max(1, x.stats.answers)), 0) / hs.length;
+      room.adaptiveLevel = avg >= 0.75 ? 1 : avg <= 0.4 ? -1 : 0;
+    }
+  }
+  const teamTotals: Record<string, number> = {};
+  if (room.settings.teamsEnabled) for (const s2 of standings) if (!s2.isSpectator && s2.team != null) teamTotals[String(s2.team)] = (teamTotals[String(s2.team)] || 0) + s2.score;
   m.results = {
     standings,
+    teams: room.settings.teamsEnabled ? { totals: teamTotals, teamSize: room.settings.teamSize } : null,
     winners: contenders.filter((s) => s.score === topScore && !s.eliminated).map((s) => s.id),
     kind: m.kind, mode: room.settings.mode, roundsPlayed: m.history.length,
     daily: room.settings.daily, practiceBots: bots(room).length > 0,
@@ -1368,6 +1557,19 @@ function botGuessFor(room: Room, m: any, p: Player, q: Question, rs: any): any {
       if (q.subtype === 'carol') return rng() < 0.55 ? q.answer! : pick(['Jingle Bells', 'Silent Night']);
       return rng() < 0.6 ? q.answer! : pick((q.options || []).filter((o: string) => o !== q.answer));
     }
+    case 'emoji-decoder':
+      return rng() < skill ? pick(q.accepted!) : pick(['Movie night', 'Pizza party', 'Beach day']);
+    case 'drawing-disaster':
+      if (p.id === rs.drawerId) return null;
+      return rng() < skill ? q.answer! : pick(['Rocket', 'Banana', 'House', 'Cat', 'Sun']);
+    case 'story-builder':
+      return pick([
+        'Then the penguin ordered tea and everyone applauded politely.',
+        'Suddenly a talking mango rolled in and changed everything.',
+        'Nobody expected the vending machine to start telling jokes.',
+        'It turned out the Moon had been watching all along, quietly judging.',
+        'With that, the whole village packed sandwiches and followed along.',
+      ]);
     default: // MCQ family
       return rng() < skill ? q.answer! : pick((q.options || q.statements || []).filter((o: string) => o !== q.answer));
   }
@@ -1401,12 +1603,14 @@ function scheduleBots(room: Room) {
         if (guess) handleSubmission(room, bot, guess, true);
         return;
       }
+      if (q.mode === 'drawing-disaster' && bot.id === rs.drawerId) return;
+      if (m.paused) return;
       if (answeredNow(room, bot.id)) return;
       const guess = botGuessFor(room, m, bot, q, rs);
       if (guess != null) handleSubmission(room, bot, guess, true);
     };
     later(room, botDelay() + (q.mode === 'pixel' ? 6000 : 0), submitOnce);
-    if (q.mode === 'pixel') later(room, botDelay() + 12000, submitOnce);
+    if (q.mode === 'pixel' || q.mode === 'drawing-disaster') later(room, botDelay() + 12000, submitOnce);
   }
 }
 
@@ -1417,6 +1621,7 @@ function handleSubmission(room: Room, player: Player, rawAnswer: any, isBot = fa
   const rs = m.round; const q: Question = m.question;
   if (player.isSpectator) return { ok: false, error: 'Spectators watch this round.' };
   if (((player as any).frozenUntil || 0) > now()) return { ok: false, error: 'Frozen solid by Santa! \u2744' };
+  if (m.paused) return { ok: false, error: 'Match paused by the host. Hold tight!' };
   const at = now();
 
   const already = (key: string) => !!rs[key]?.[player.id];
@@ -1512,6 +1717,27 @@ function handleSubmission(room: Room, player: Player, rawAnswer: any, isBot = fa
       broadcast(room);
       return { ok: true };
     }
+    case 'drawing-disaster': {
+      if (player.id === rs.drawerId) return { ok: true };
+      if (rs.drawFound[player.id]) return { ok: false, error: 'You already cracked it!' };
+      const text = cleanText(rawAnswer, 60);
+      rs.drawGuesses ||= {};
+      (rs.drawGuesses[player.id] ||= []);
+      if (rs.drawGuesses[player.id].length >= 8) return { ok: false, error: 'Out of swings — watch the canvas!' };
+      const hit = text.trim() ? matchAccepted(text, q.accepted!) : null;
+      rs.drawGuesses[player.id].push({ text, correct: !!hit, at });
+      if (hit) {
+        rs.drawFound[player.id] = true;
+        rs.drawFoundAt[player.id] = at;
+        toastTo(room, player, 'Cracked it! \uD83C\uDFA8', 'good');
+        broadcast(room);
+        maybeFinishStageEarly(room);
+        return { ok: true };
+      }
+      toastTo(room, player, `Not ${text ? `\u201c${text}\u201d` : 'that'} \u2014 keep looking at the drawing!`, 'bad');
+      broadcast(room);
+      return { ok: true };
+    }
     case 'category-chaos': {
       if (already('submissions')) return { ok: false, error: 'Sheet locked. Use Second Chance to rewrite.' };
       const ans = (rawAnswer && typeof rawAnswer === 'object') ? rawAnswer : {};
@@ -1551,7 +1777,7 @@ function handleSubmission(room: Room, player: Player, rawAnswer: any, isBot = fa
         if (already('giftPicks')) return { ok: false, error: 'Gift choice locked.' };
         const action = rawAnswer && typeof rawAnswer === 'object' ? String(rawAnswer.action || '') : '';
         const targetId = rawAnswer && typeof rawAnswer === 'object' ? String(rawAnswer.targetId || '') : '';
-        if (action !== 'give' && action !== 'steal') return { ok: false, error: 'Pick GIVE or STEAL.' };
+        if (action !== 'give' && action !== 'steal' && action !== 'cheer') return { ok: false, error: 'Pick GIVE or CHEER.' };
         const target = room.players.get(targetId);
         if (!target || target.id === player.id || target.isSpectator) return { ok: false, error: 'Pick another player.' };
         rs.giftPicks[player.id] = { action, targetId, at };
@@ -1877,6 +2103,11 @@ io.on('connection', (socket) => {
       practiceBots: data?.settings?.practiceBots ?? prevBots,
       botsEnabled: data?.settings?.botsEnabled ?? prevBots > 0,
       customPack: data?.settings?.customPack ?? room.settings.customPack,
+      tournamentModes: data?.settings?.tournamentModes ?? room.settings.tournamentModes,
+      tournamentRounds: data?.settings?.tournamentRounds ?? room.settings.tournamentRounds,
+      teamsEnabled: data?.settings?.teamsEnabled ?? room.settings.teamsEnabled,
+      teamSize: data?.settings?.teamSize ?? room.settings.teamSize,
+      comebackEnabled: data?.settings?.comebackEnabled ?? room.settings.comebackEnabled,
     });
     // empty password field means "clear password" in the UI
     if (data?.settings && 'password' in data.settings && !data.settings.password) room.settings.passwordHash = undefined, room.settings.hasPassword = false;
@@ -1970,6 +2201,101 @@ io.on('connection', (socket) => {
     toastTo(room, player, `Wager placed: ${amount} pts on the finale.`, 'power');
     broadcast(room);
     reply({ ok: true, stake: amount, maxStake });
+  });
+
+  socket.on('comebackChallenge', (_: any, ack?: (r: any) => void) => {
+    const reply = ack || (() => {});
+    const { room, player } = inRoom();
+    if (!room || !player) return reply({ ok: false, error: 'Not in a room.' });
+    const m = room.match;
+    if (!m || room.status !== 'playing' || m.phase !== 'question' || !room.settings.comebackEnabled) return reply({ ok: false, error: 'Comeback challenges are not open right now.' });
+    if (m.roundIndex < 2) return reply({ ok: false, error: 'Comebacks open from round 3 — when the gap is real.' });
+    m.comebackUsed = m.comebackUsed || {};
+    if (m.comebackUsed[player.id]) return reply({ ok: false, error: 'Comeback already spent this match.' });
+    m.comeback = m.comeback || {};
+    if (m.comeback[player.id]?.roundIndex === m.roundIndex) return reply({ ok: false, error: 'Already chasing this round!' });
+    const act = activePlayers(room).filter((x) => !x.eliminated).sort((a, b) => b.score - a.score);
+    const leader = act[0];
+    if (!leader || leader.id === player.id || leader.score - player.score < 50) return reply({ ok: false, error: 'You need to be trailing by 50+ to attempt a comeback.' });
+    m.comeback[player.id] = { roundIndex: m.roundIndex };
+    toastTo(room, player, `Comeback accepted! Score 60+ this round for +100 bonus. No risk if you miss.`, 'power');
+    broadcast(room);
+    reply({ ok: true });
+  });
+
+  socket.on('audienceVote', (data: any, ack?: (r: any) => void) => {
+    const reply = ack || (() => {});
+    const { room, player } = inRoom();
+    if (!room || !player || !player.isSpectator) return reply({ ok: false, error: 'Spectators only.' });
+    const m = room.match;
+    if (!m || room.status !== 'playing' || m.phase !== 'question' || !m.round || !m.question?.options) return reply({ ok: false, error: 'No poll right now.' });
+    const opt = String(data?.option || '');
+    if (!m.question.options.includes(opt)) return reply({ ok: false, error: 'Pick one of the shown options.' });
+    const rs = m.round;
+    rs.audienceVotes = rs.audienceVotes || {}; rs.audiencePolls = rs.audiencePolls || {};
+    const prev = rs.audienceVotes[player.id];
+    if (prev === opt) return reply({ ok: true });
+    if (prev) rs.audiencePolls[prev] = Math.max(0, (rs.audiencePolls[prev] || 1) - 1);
+    rs.audienceVotes[player.id] = opt;
+    rs.audiencePolls[opt] = (rs.audiencePolls[opt] || 0) + 1;
+    broadcast(room);
+    reply({ ok: true });
+  });
+
+  socket.on('drawStroke', (data: any) => {
+    const { room, player } = inRoom();
+    if (!room || !player) return;
+    const m = room.match;
+    if (!m || room.status !== 'playing' || m.phase !== 'question' || !m.round || m.round.mode !== 'drawing-disaster') return;
+    if (player.id !== m.round.drawerId) return;
+    const t = now();
+    if (t - (player.lastStrokeAt || 0) < 35) return;
+    player.lastStrokeAt = t;
+    const pts = Array.isArray(data?.points) ? data.points.slice(0, 24).map((pt: any) => ({
+      x: clamp(Number(pt?.x) || 0, 0, 1), y: clamp(Number(pt?.y) || 0, 0, 1),
+    })) : [];
+    if (!pts.length) return;
+    const color = typeof data?.color === 'string' && /^#[0-9a-f]{6}$/i.test(data.color) ? data.color : '#171717';
+    io.to(room.code).emit('room:stroke', { playerId: player.id, points: pts, color, width: clamp(Number(data?.width) || 4, 1, 14), kind: data?.kind === 'clear' ? 'clear' : data?.kind === 'tool' ? 'tool' : 'line' });
+  });
+
+  socket.on('pauseMatch', (_: any, ack?: (r: any) => void) => {
+    const reply = ack || (() => {});
+    const { room, player } = inRoom();
+    if (!room || !player || room.hostId !== player.id) return reply({ ok: false, error: 'Only the host can pause.' });
+    const m = room.match;
+    if (!m || room.status !== 'playing' || m.phase !== 'question') return reply({ ok: false, error: 'Pause works during a question.' });
+    if (!m.paused) {
+      m.paused = true;
+      m.pausedRemaining = Math.max(500, m.phaseEndsAt - now());
+      if (m.roundTimer) clearTimeout(m.roundTimer);
+      if (m.earlyTimer) clearTimeout(m.earlyTimer);
+      toastAll(room, `${player.name} paused the match.`, 'info');
+      broadcast(room);
+      return reply({ ok: true, paused: true });
+    }
+    m.paused = false;
+    const rem = Math.max(500, m.pausedRemaining || 5000);
+    m.phaseEndsAt = now() + rem;
+    if (m.round?.deadline) m.round.deadline = m.phaseEndsAt;
+    scheduleStageEnd(room, rem);
+    toastAll(room, 'Match resumed — clocks are fair again.', 'good');
+    broadcast(room);
+    reply({ ok: true, paused: false });
+  });
+
+  socket.on('swapNextRounds', (_: any, ack?: (r: any) => void) => {
+    const reply = ack || (() => {});
+    const { room, player } = inRoom();
+    if (!room || !player || room.hostId !== player.id) return reply({ ok: false, error: 'Only the host can rearrange rounds.' });
+    const m = room.match;
+    if (!m || room.status !== 'playing') return reply({ ok: false, error: 'No match running.' });
+    const a = m.roundIndex + 1, b = m.roundIndex + 2;
+    if (b >= m.questions.length) return reply({ ok: false, error: 'Not enough rounds left to rearrange.' });
+    [m.questions[a], m.questions[b]] = [m.questions[b], m.questions[a]];
+    toastAll(room, 'Host rearranged the next two rounds.', 'info');
+    broadcast(room);
+    reply({ ok: true });
   });
 
   socket.on('powerup', (data: any, ack?: (r: any) => void) => {
@@ -2190,16 +2516,317 @@ app.get('/api/admin/stats', (req, res) => {
       players: r.players.size, createdAt: r.createdAt, lastActivity: r.lastActivity,
     })),
     questionPools: pools,
+    accounts: accounts.length,
+    pendingPacks: pendingPacks.length,
     reports: reports.slice(-50),
     categories: Object.keys(CATEGORY_BANKS),
   });
 });
 
 app.post('/api/reports', (req, res) => {
-  const { questionId, prompt, reason } = req.body || {};
-  reports.push({ at: now(), questionId: String(questionId || '').slice(0, 80), prompt: String(prompt || '').slice(0, 200), reason: String(reason || '').slice(0, 200) });
+  const { questionId, prompt, reason, type, playerName } = req.body || {};
+  reports.push({
+    at: now(), type: type === 'player' ? 'player' : 'question',
+    questionId: String(questionId || '').slice(0, 80), prompt: String(prompt || '').slice(0, 200),
+    playerName: maskProfanity(String(playerName || '')).slice(0, 40),
+    reason: maskProfanity(String(reason || '')).slice(0, 200),
+  });
   res.json({ ok: true, filed: reports.length });
 });
+
+// ---------------------------------------------------------------- accounts, friends, squads (optional, file-persisted)
+// Honest scope: accounts live in data/accounts.json on this server's disk
+// (survives restarts on the same deployment, like CSV imports). No email,
+// no passwords you can forget-forever: a 4+ digit PIN + your friend code.
+interface Account {
+  id: string; code: string; name: string; pinHash: string; tokenHash: string;
+  createdAt: number; updatedAt: number; lastSeen: number; roomCode: string | null;
+  friends: string[]; squads: string[]; invites: { fromId: string; fromName: string; code: string; at: number }[];
+  summary: { name: string; xp: number; games: number; wins: number; level: number; characterId: number; color: string };
+  weekKey: string; weekBaseXp: number;
+}
+interface Squad { id: string; code: string; name: string; members: string[]; createdAt: number }
+const ACCOUNTS_FILE = path.join(process.cwd(), 'data', 'accounts.json');
+let accounts: Account[] = [];
+let squads: Squad[] = [];
+try {
+  const raw = fs.readFileSync(ACCOUNTS_FILE, 'utf8');
+  const parsed = JSON.parse(raw);
+  if (Array.isArray(parsed?.accounts)) accounts = parsed.accounts.filter((a: any) => a?.id && a?.code);
+  if (Array.isArray(parsed?.squads)) squads = parsed.squads.filter((x: any) => x?.id && x?.code);
+} catch { /* first boot */ }
+function persistAccounts() {
+  try {
+    fs.mkdirSync(path.dirname(ACCOUNTS_FILE), { recursive: true });
+    fs.writeFileSync(ACCOUNTS_FILE, JSON.stringify({ accounts, squads }, null, 2));
+  } catch (e) { console.error('[accounts] persist failed', e); }
+}
+function weekKeyOf(ms = now()): string {
+  const d = new Date(ms + IST_OFFSET);
+  const day = (d.getUTCDay() + 6) % 7; // Monday = 0
+  d.setUTCDate(d.getUTCDate() - day);
+  return d.toISOString().slice(0, 10);
+}
+function genFriendCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  do {
+    code = Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+  } while (accounts.some((a) => a.code === code));
+  return code;
+}
+function accountFromToken(req: any): Account | null {
+  const tok = String(req.body?.token || req.query?.token || req.header('x-account-token') || '');
+  if (!tok) return null;
+  const h = sha(tok);
+  return accounts.find((a) => a.tokenHash === h) || null;
+}
+function publicAccount(a: Account) {
+  const online = now() - a.lastSeen < 45000;
+  // also online if sitting in a live room right now
+  let inRoom: string | null = online ? a.roomCode : null;
+  if (!inRoom) {
+    for (const room of rooms.values()) {
+      if ([...room.players.values()].some((pl) => pl.accountId === a.id && pl.connected)) { inRoom = room.code; break; }
+    }
+  }
+  return {
+    id: a.id, code: a.code, name: a.name, online: online || !!inRoom, roomCode: inRoom,
+    xp: a.summary?.xp || 0, games: a.summary?.games || 0, wins: a.summary?.wins || 0,
+    weekXp: Math.max(0, (a.summary?.xp || 0) - (a.weekBaseXp || 0)),
+    characterId: a.summary?.characterId ?? 0, color: a.summary?.color || '#F33B24',
+  };
+}
+app.post('/api/account/signup', (req, res) => {
+  try {
+    const name = cleanName(req.body?.name);
+    const pin = String(req.body?.pin || '');
+    if (!/^\d{4,8}$/.test(pin)) return res.json({ ok: false, error: 'PIN must be 4\u20138 digits.' });
+    if (accounts.some((a) => a.name.toLowerCase() === name.toLowerCase())) return res.json({ ok: false, error: 'That name already has an account \u2014 log in instead.' });
+    const token = uid(24);
+    const acc: Account = {
+      id: uid(10), code: genFriendCode(), name, pinHash: sha('pin:' + pin), tokenHash: sha(token),
+      createdAt: now(), updatedAt: now(), lastSeen: now(), roomCode: null,
+      friends: [], squads: [], invites: [],
+      summary: { name, xp: 0, games: 0, wins: 0, level: 1, characterId: 0, color: '#F33B24' },
+      weekKey: weekKeyOf(), weekBaseXp: 0,
+    };
+    accounts.push(acc);
+    persistAccounts();
+    res.json({ ok: true, token, account: publicAccount(acc) });
+  } catch { res.json({ ok: false, error: 'Could not create that account.' }); }
+});
+app.post('/api/account/login', (req, res) => {
+  try {
+    const idOrCode = String(req.body?.code || req.body?.name || '').trim().toUpperCase();
+    const pin = String(req.body?.pin || '');
+    const acc = accounts.find((a) => a.code === idOrCode || a.name.toUpperCase() === idOrCode);
+    if (!acc || acc.pinHash !== sha('pin:' + pin)) return res.json({ ok: false, error: 'Wrong code/name or PIN.' });
+    const token = uid(24);
+    acc.tokenHash = sha(token); acc.lastSeen = now(); acc.updatedAt = now();
+    persistAccounts();
+    res.json({ ok: true, token, account: publicAccount(acc) });
+  } catch { res.json({ ok: false, error: 'Login failed.' }); }
+});
+app.get('/api/account/me', (req, res) => {
+  const acc = accountFromToken(req);
+  if (!acc) return res.json({ ok: false, error: 'Not signed in.' });
+  const friends = acc.friends.map((fid) => accounts.find((a) => a.id === fid)).filter(Boolean).map((a: any) => publicAccount(a));
+  res.json({ ok: true, account: publicAccount(acc), friends });
+});
+app.post('/api/account/heartbeat', (req: any, res: any) => {
+  const acc = accountFromToken(req);
+  if (!acc) return res.json({ ok: false });
+  acc.lastSeen = now();
+  acc.roomCode = req.body?.roomCode ? String(req.body.roomCode).toUpperCase().slice(0, 8) : null;
+  res.json({ ok: true });
+});
+app.post('/api/account/profile', (req: any, res: any) => {
+  const acc = accountFromToken(req);
+  if (!acc) return res.json({ ok: false, error: 'Not signed in.' });
+  const sum = req.body?.summary || {};
+  const wk = weekKeyOf();
+  if (wk !== acc.weekKey) { acc.weekBaseXp = acc.summary?.xp || 0; acc.weekKey = wk; }
+  acc.summary = {
+    name: cleanName(sum.name || acc.name),
+    xp: clamp(Math.floor(Number(sum.xp) || 0), 0, 100000000),
+    games: clamp(Math.floor(Number(sum.games) || 0), 0, 1000000),
+    wins: clamp(Math.floor(Number(sum.wins) || 0), 0, 1000000),
+    level: clamp(Math.floor(Number(sum.level) || 1), 1, 100),
+    characterId: clamp(Math.floor(Number(sum.characterId) || 0), 0, 15),
+    color: /^#[0-9a-f]{6}$/i.test(String(sum.color)) ? String(sum.color) : '#F33B24',
+  };
+  acc.name = acc.summary.name; acc.updatedAt = now(); acc.lastSeen = now();
+  persistAccounts();
+  res.json({ ok: true, account: publicAccount(acc) });
+});
+app.post('/api/account/friend/add', (req: any, res: any) => {
+  const acc = accountFromToken(req);
+  if (!acc) return res.json({ ok: false, error: 'Not signed in.' });
+  const code = String(req.body?.code || '').trim().toUpperCase();
+  const target = accounts.find((a) => a.code === code);
+  if (!target || target.id === acc.id) return res.json({ ok: false, error: 'No account with that friend code.' });
+  if (!acc.friends.includes(target.id)) acc.friends.push(target.id);
+  if (!target.friends.includes(acc.id)) target.friends.push(acc.id);
+  persistAccounts();
+  res.json({ ok: true, friend: publicAccount(target) });
+});
+app.post('/api/account/friend/remove', (req: any, res: any) => {
+  const acc = accountFromToken(req);
+  if (!acc) return res.json({ ok: false, error: 'Not signed in.' });
+  const id = String(req.body?.id || '');
+  acc.friends = acc.friends.filter((f) => f !== id);
+  const t = accounts.find((a) => a.id === id);
+  if (t) t.friends = t.friends.filter((f) => f !== acc.id);
+  persistAccounts();
+  res.json({ ok: true });
+});
+app.post('/api/account/invite', (req: any, res: any) => {
+  const acc = accountFromToken(req);
+  if (!acc) return res.json({ ok: false, error: 'Not signed in.' });
+  const roomCode = String(req.body?.roomCode || '').toUpperCase();
+  if (!rooms.has(roomCode)) return res.json({ ok: false, error: 'That room is gone.' });
+  const target = accounts.find((a) => a.id === String(req.body?.friendId || '') || a.code === String(req.body?.friendId || '').toUpperCase());
+  if (!target) return res.json({ ok: false, error: 'Friend not found.' });
+  target.invites = [...(target.invites || []).filter((i) => now() - i.at < 10 * 60000), { fromId: acc.id, fromName: acc.name, code: roomCode, at: now() }].slice(-5);
+  persistAccounts();
+  res.json({ ok: true });
+});
+app.get('/api/account/invites', (req, res) => {
+  const acc = accountFromToken(req);
+  if (!acc) return res.json({ ok: false, invites: [] });
+  const fresh = (acc.invites || []).filter((i) => now() - i.at < 10 * 60000 && rooms.has(i.code));
+  acc.invites = [];
+  persistAccounts();
+  res.json({ ok: true, invites: fresh });
+});
+app.get('/api/account/leaderboard', (req, res) => {
+  const acc = accountFromToken(req);
+  const scope = String(req.query.scope || 'all');
+  const byScope = (x: any, y: any) => (scope === 'week' ? (y.weekXp || 0) - (x.weekXp || 0) : y.xp - x.xp);
+  if (String(req.query.friends || '') === '1') {
+    if (!acc) return res.json({ ok: false, error: 'Not signed in.' });
+    const pool = [acc, ...acc.friends.map((fid) => accounts.find((a) => a.id === fid)).filter(Boolean)];
+    const rows = pool.map((a: any) => publicAccount(a)).sort(byScope);
+    return res.json({ ok: true, scope, rows, accounts: rows, me: acc.id });
+  }
+  // Global board: public, no auth needed. Friend codes are stripped (except your own).
+  const rows = accounts
+    .map((a) => { const pub = publicAccount(a); return { ...pub, code: acc && a.id === acc.id ? pub.code : '' }; })
+    .sort(byScope).slice(0, 50);
+  res.json({ ok: true, scope, rows, accounts: rows, me: acc?.id || null });
+});
+app.post('/api/account/squad/create', (req: any, res: any) => {
+  const acc = accountFromToken(req);
+  if (!acc) return res.json({ ok: false, error: 'Not signed in.' });
+  const name = maskProfanity(String(req.body?.name || '').replace(/[<>&\"']/g, '').trim().slice(0, 32)) || 'Squad';
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  do { code = Array.from({ length: 5 }, () => chars[Math.floor(Math.random() * chars.length)]).join(''); } while (squads.some((x) => x.code === code));
+  const sq: Squad = { id: uid(8), code, name, members: [acc.id], createdAt: now() };
+  squads.push(sq);
+  acc.squads.push(sq.id);
+  persistAccounts();
+  res.json({ ok: true, squad: sq });
+});
+app.post('/api/account/squad/join', (req: any, res: any) => {
+  const acc = accountFromToken(req);
+  if (!acc) return res.json({ ok: false, error: 'Not signed in.' });
+  const code = String(req.body?.code || '').trim().toUpperCase();
+  const sq = squads.find((x) => x.code === code);
+  if (!sq) return res.json({ ok: false, error: 'No squad with that code.' });
+  if (!sq.members.includes(acc.id)) sq.members.push(acc.id);
+  if (!acc.squads.includes(sq.id)) acc.squads.push(sq.id);
+  persistAccounts();
+  res.json({ ok: true, squad: sq });
+});
+app.get('/api/account/squads', (req, res) => {
+  const acc = accountFromToken(req);
+  if (!acc) return res.json({ ok: false, squads: [] });
+  const mine = squads.filter((x) => acc.squads.includes(x.id) || x.members.includes(acc.id)).map((sq) => ({
+    ...sq,
+    members: sq.members.map((mid) => accounts.find((a) => a.id === mid)).filter(Boolean).map((a: any) => publicAccount(a)),
+    totalXp: sq.members.reduce((sum, mid) => sum + (accounts.find((a) => a.id === mid)?.summary?.xp || 0), 0),
+  }));
+  res.json({ ok: true, squads: mine });
+});
+
+// ---------------------------------------------------------------- community packs (submit -> moderated -> imported bank)
+const COMMUNITY_FILE = path.join(process.cwd(), 'data', 'community-packs.json');
+let pendingPacks: any[] = [];
+try {
+  const raw = fs.readFileSync(COMMUNITY_FILE, 'utf8');
+  const parsed = JSON.parse(raw);
+  if (Array.isArray(parsed?.pending)) pendingPacks = parsed.pending;
+} catch { /* first boot */ }
+function persistCommunity() {
+  try {
+    fs.mkdirSync(path.dirname(COMMUNITY_FILE), { recursive: true });
+    fs.writeFileSync(COMMUNITY_FILE, JSON.stringify({ pending: pendingPacks }, null, 2));
+  } catch (e) { console.error('[community] persist failed', e); }
+}
+app.post('/api/packs/submit', (req: any, res: any) => {
+  try {
+    const name = maskProfanity(String(req.body?.packName || 'Community pack').replace(/[<>&\"']/g, '').trim().slice(0, 40));
+    const author = cleanName(req.body?.author);
+    const rows = Array.isArray(req.body?.questions) ? req.body.questions.slice(0, 20) : [];
+    const questions = rows.map((r: any) => ({ prompt: cleanText(r?.prompt, 220), answer: cleanText(r?.answer, 80), category: cleanText(r?.category, 40) || 'Community' }))
+      .filter((q: any) => q.prompt.length >= 4 && q.answer);
+    if (questions.length < 3) return res.json({ ok: false, error: 'Send at least 3 usable questions (prompt + answer).' });
+    const pack = { id: uid(8), name, author, questions, at: now(), status: 'pending' };
+    pendingPacks.push(pack);
+    if (pendingPacks.length > 200) pendingPacks = pendingPacks.slice(-200);
+    persistCommunity();
+    res.json({ ok: true, id: pack.id, count: questions.length, note: 'Pending moderation. An admin approves packs into the live bank.' });
+  } catch { res.json({ ok: false, error: 'Could not submit that pack.' }); }
+});
+app.get('/api/packs/pending', (req, res) => {
+  if (!adminGate(req, res)) return;
+  res.json({ ok: true, pending: pendingPacks });
+});
+app.post('/api/packs/approve', (req: any, res: any) => {
+  if (!adminGate(req, res)) return;
+  const id = String(req.body?.id || '');
+  const idx = pendingPacks.findIndex((x) => x.id === id);
+  if (idx < 0) return res.json({ ok: false, error: 'Pack not found.' });
+  const pack = pendingPacks[idx];
+  const existing = new Set(importedQuestions.map((q) => q.prompt.toLowerCase().replace(/[^a-z0-9\u0900-\u097F]+/g, ' ').trim()));
+  let added = 0;
+  for (const q of pack.questions) {
+    const key = q.prompt.toLowerCase().replace(/[^a-z0-9\u0900-\u097F]+/g, ' ').trim();
+    if (existing.has(key)) continue;
+    existing.add(key);
+    importedQuestions.push({ prompt: q.prompt, answer: q.answer, distractors: [], category: q.category, difficulty: 2 });
+    added += 1;
+  }
+  pendingPacks.splice(idx, 1);
+  persistImports(); persistCommunity();
+  res.json({ ok: true, added, total: importedQuestions.length });
+});
+app.post('/api/packs/reject', (req: any, res: any) => {
+  if (!adminGate(req, res)) return;
+  const id = String(req.body?.id || '');
+  pendingPacks = pendingPacks.filter((x) => x.id !== id);
+  persistCommunity();
+  res.json({ ok: true });
+});
+
+// Offline practice pack: a self-contained MCQ set the client can download
+// while online and play with zero connection afterwards.
+app.get('/api/practice-pack', (req, res) => {
+  const cat = String(req.query.category || '');
+  const pool = cat ? FACTS.filter((f) => f.cat.toLowerCase() === cat.toLowerCase()) : FACTS;
+  const src = pool.length >= 8 ? pool : FACTS;
+  const rng = makeRng(hashString('practice-' + (cat || 'all') + '-' + istDateKey()));
+  const picked = shuffled([...src], rng).slice(0, 20).map((f) => {
+    const distractors = shuffled(src.filter((x) => x.a !== f.a && x.cat === f.cat), rng).slice(0, 3);
+    const fill = shuffled(src.filter((x) => x.a !== f.a && !distractors.includes(x)), rng);
+    while (distractors.length < 3 && fill.length) distractors.push(fill.pop()!);
+    return { prompt: f.q, options: shuffled([f.a, ...distractors.map((d) => d.a)], rng), answer: f.a, why: f.why, category: f.cat, difficulty: f.diff };
+  });
+  res.json({ ok: true, category: cat || 'All', count: picked.length, pack: picked, note: 'Downloaded pack — playable fully offline once saved on your device.' });
+});
+
 
 // serve built client (production) + SPA fallback
 // dev (tsx): server/ -> ../dist · built (tsc): dist-server/server/ -> ../../dist

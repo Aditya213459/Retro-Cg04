@@ -7,6 +7,7 @@ import { sfx, buzz } from '../audio';
 
 interface LobbyProps {
   view: any;
+  tvMode?: boolean;
   onReady: (ready: boolean) => void;
   onSettings: (settings: any) => void;
   onStart: () => void;
@@ -29,9 +30,10 @@ const PRESETS: Record<string, { label: string; settings: any }> = {
 const REACTIONS = [
   { id: 'laugh', e: '😂' }, { id: 'wow', e: '🤯' }, { id: 'clap', e: '👏' },
   { id: 'thinking', e: '🤔' }, { id: 'fire', e: '🔥' }, { id: 'skull', e: '💀' },
+  { id: 'love', e: '❤️' }, { id: 'cry', e: '😭' },
 ];
 
-export default function Lobby({ view, onReady, onSettings, onStart, onLeave, onKick, onProfileChange, onReaction, notify }: LobbyProps) {
+export default function Lobby({ view, onReady, onSettings, onStart, onLeave, onKick, onProfileChange, onReaction, notify, tvMode }: LobbyProps) {
   const me = view.players.find((p: any) => p.id === view.youId);
   const isHost = view.hostId === view.youId;
   const lang = view.settings.language || 'en';
@@ -57,6 +59,11 @@ export default function Lobby({ view, onReady, onSettings, onStart, onLeave, onK
   }, [view.code]);
 
   const inviteUrl = `${window.location.origin}/?room=${view.code}`;
+  const tvUrl = `${window.location.origin}/?tv=${view.code}`;
+  const copyTv = async () => {
+    try { await navigator.clipboard.writeText(tvUrl); notify('TV link copied — open it on the big screen!', 'good'); sfx('correct'); }
+    catch { notify(`TV link: ${tvUrl}`, 'info'); }
+  };
   useEffect(() => {
     QRCode.toDataURL(inviteUrl, { width: 260, margin: 1 }).then(setQr).catch(() => setQr(''));
   }, [inviteUrl]);
@@ -120,6 +127,11 @@ export default function Lobby({ view, onReady, onSettings, onStart, onLeave, onK
 
   return (
     <main className="lobby-wrap">
+      {tvMode && (
+        <div className="tv-lobby-banner" role="status">
+          📺 <strong>TV DISPLAY MODE</strong> — questions appear huge here; everyone answers on their own phone. Room <span className="mono">{view.code}</span>
+        </div>
+      )}
       <div className="signboard">
         <div>
           <div style={{ fontWeight: 800, fontSize: '.8rem', textTransform: 'uppercase', letterSpacing: '.06em' }}>{t(lang, 'roomCode')} {view.settings.daily ? '· DAILY' : ''}</div>
@@ -130,6 +142,7 @@ export default function Lobby({ view, onReady, onSettings, onStart, onLeave, onK
           <a className="btn btn-grass btn-sm" style={{ textDecoration: 'none' }} target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(`Play OFFBEAT with me! Use room code ${view.code} — ${inviteUrl}`)}`}>WhatsApp</a>
           <button type="button" className="btn btn-sm" onClick={nativeShare}>Share…</button>
           <button type="button" className="btn btn-sm" onClick={() => setShowQr((s) => !s)}>{showQr ? 'Hide QR' : 'QR code'}</button>
+          <button type="button" className="btn btn-sm" onClick={() => void copyTv()} title="Open on a TV — questions on the big screen, answers on phones">📺 TV mode</button>
         </div>
         {showQr && qr && (
           <div className="qr-wrap">
@@ -162,6 +175,7 @@ export default function Lobby({ view, onReady, onSettings, onStart, onLeave, onK
                     <div className="seat-name">{p.name}{p.id === view.hostId ? ' ★host' : ''}{p.id === view.youId ? ' (you)' : ''}{p.title ? <div className="seat-title">{p.title}</div> : null}</div>
                     <div style={{ fontSize: '.68rem', fontWeight: 700, opacity: .75 }}>
                       {p.isBot ? 'practice bot' : !p.connected ? 'reconnecting…' : p.ready ? 'READY' : 'not ready'}
+                      {p.team != null ? ` · Team ${p.team === 0 ? '🅰️' : '🅱️'}` : ''}
                     </div>
                     <div className="seat-bench" style={{ background: p.color }} />
                   </div>
@@ -274,8 +288,43 @@ export default function Lobby({ view, onReady, onSettings, onStart, onLeave, onK
                 <Toggle label="Lock room (no new joins)" on={draft.locked} onChange={(v) => setDraft({ ...draft, locked: v })} />
                 <Toggle label="Final round x2 comeback multiplier" on={draft.finalMultiplier === 2} onChange={(v) => setDraft({ ...draft, finalMultiplier: v ? 2 : 1 })} />
                 <Toggle label="Public room — Quick Match strangers can hop in" on={draft.publicRoom} onChange={(v) => setDraft({ ...draft, publicRoom: v })} />
-                <Toggle label="Steal bets (last place vs leader, round before finale)" on={draft.stealEnabled !== false} onChange={(v) => setDraft({ ...draft, stealEnabled: v })} />
-                <Toggle label="Finale wagers (double-or-nothing secret bets)" on={draft.wagersEnabled !== false} onChange={(v) => setDraft({ ...draft, wagersEnabled: v })} />
+                <Toggle label="🔥 Comeback challenges (trailing players chase a +100 skill bonus — no risk, no wagering)" on={draft.comebackEnabled !== false} onChange={(v) => setDraft({ ...draft, comebackEnabled: v })} />
+                <Toggle label="🤝 Team battle (players split into 2 teams by seat order)" on={!!draft.teamsEnabled} onChange={(v) => setDraft({ ...draft, teamsEnabled: v })} />
+                {draft.teamsEnabled && (
+                  <div className="field">
+                    <label htmlFor="set-teamsize">Team size <span className="field-hint">(labels the format: {draft.teamSize || 2}v{draft.teamSize || 2})</span></label>
+                    <select id="set-teamsize" className="select" value={draft.teamSize || 2} onChange={(e) => setDraft({ ...draft, teamSize: Number(e.target.value) })}>
+                      {[2, 3, 4, 6].map((n) => <option key={n} value={n}>{n}v{n}</option>)}
+                    </select>
+                  </div>
+                )}
+                <div className="field">
+                  <span className="field-label">🏆 Tournament playlist <span className="field-hint">(pick modes in order — overrides the single mode above)</span></span>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+                    {MODES.filter((m) => m.id !== 'mind-wars').map((m) => {
+                      const list: string[] = draft.tournamentModes || [];
+                      const active = list.includes(m.id);
+                      return (
+                        <button key={m.id} type="button" className={`chip ${active ? 'selected' : ''}`} style={active ? { background: 'var(--butter)' } : undefined}
+                          aria-pressed={active}
+                          onClick={() => setDraft({ ...draft, tournamentModes: active ? list.filter((x) => x !== m.id) : [...list, m.id].slice(0, 8) })}>
+                          {active ? `${list.indexOf(m.id) + 1}. ` : ''}{m.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {(draft.tournamentModes || []).length > 0 && (
+                    <div className="field" style={{ marginTop: 8 }}>
+                      <label htmlFor="set-trounds">Rounds per mode</label>
+                      <select id="set-trounds" className="select" value={draft.tournamentRounds || 1} onChange={(e) => setDraft({ ...draft, tournamentRounds: Number(e.target.value) })}>
+                        {[1, 2, 3].map((n) => <option key={n} value={n}>{n}</option>)}
+                      </select>
+                      <span className="field-hint">Playlist: {(draft.tournamentModes || []).map((id: string) => MODES.find((m) => m.id === id)?.name || id).join(' → ')} · {(draft.tournamentModes || []).length} modes × {draft.tournamentRounds || 1} round(s)</span>
+                    </div>
+                  )}
+                </div>
+                <Toggle label="Steal bets (legacy, off by default — last place vs leader)" on={!!draft.stealEnabled} onChange={(v) => setDraft({ ...draft, stealEnabled: v })} />
+                <Toggle label="Finale wagers (legacy, off by default)" on={!!draft.wagersEnabled} onChange={(v) => setDraft({ ...draft, wagersEnabled: v })} />
                 <div className="field" style={{ marginTop: 10 }}>
                   <label htmlFor="set-pass">Room password <span className="field-hint">(empty = no password)</span></label>
                   <input id="set-pass" className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={view.settings.hasPassword ? '•••••• (set)' : 'Optional'} autoComplete="new-password" />
@@ -290,7 +339,9 @@ export default function Lobby({ view, onReady, onSettings, onStart, onLeave, onK
                 <dt style={{ fontWeight: 800 }}>Players</dt><dd style={{ margin: 0 }}>{players.length} / {view.settings.maxPlayers}</dd>
                 <dt style={{ fontWeight: 800 }}>Power-ups</dt><dd style={{ margin: 0 }}>{view.settings.powerupsEnabled ? 'On' : 'Off'}</dd>
                 <dt style={{ fontWeight: 800 }}>Public room</dt><dd style={{ margin: 0 }}>{view.settings.publicRoom ? 'Yes — Quick Match can join' : 'No'}</dd>
-                <dt style={{ fontWeight: 800 }}>Steal / wagers</dt><dd style={{ margin: 0 }}>{view.settings.stealEnabled !== false ? 'Steal on' : 'Steal off'} · {view.settings.wagersEnabled !== false ? 'Wagers on' : 'Wagers off'}</dd>
+                <dt style={{ fontWeight: 800 }}>Comeback</dt><dd style={{ margin: 0 }}>{view.settings.comebackEnabled !== false ? '🔥 On — trailing players chase +100, zero risk' : 'Off'} · wagering {view.settings.wagersEnabled ? 'on (legacy)' : 'off'}</dd>
+                {view.settings.teamsEnabled && <><dt style={{ fontWeight: 800 }}>Teams</dt><dd style={{ margin: 0 }}>🤝 {view.settings.teamSize || 2}v{view.settings.teamSize || 2} team battle</dd></>}
+                {(view.settings.tournamentModes || []).length > 0 && <><dt style={{ fontWeight: 800 }}>Tournament</dt><dd style={{ margin: 0 }}>🏆 {(view.settings.tournamentModes || []).map((id: string) => MODES.find((m) => m.id === id)?.name || id).join(' → ')}</dd></>}
                 <dt style={{ fontWeight: 800 }}>Pace</dt><dd style={{ margin: 0 }}>{view.settings.difficulty === 1 ? '😌 Casual' : view.settings.difficulty === 3 ? '🌶️ Spicy' : 'Classic'} · bots {view.settings.botSkill === 'easy' ? 'easy-going' : 'spicy'}</dd>
                 <dt style={{ fontWeight: 800 }}>Spectators</dt><dd style={{ margin: 0 }}>{spectators.length ? spectators.map((s: any) => s.name).join(', ') : 'none yet'}</dd>
               </dl>

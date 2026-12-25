@@ -24,6 +24,26 @@ export const CHARACTER_META: { name: string; trait: string }[] = [
   { name: 'Prof. Tiny', trait: 'Tiny professor. Enormous spectacles. Peer-reviewed.' },
 ];
 
+export const CHARACTER_BIOS: string[] = [
+  'Squarelet counts exits, letters and worries — usually in that order. Secret talent: remembering every room code ever spoken near them.',
+  'Snoozy has slept through drills, lectures and one entire wedding reception. Dreams in multiple-choice.',
+  'Pencillo carries a pencil bigger than their body because every great answer starts as a rough sketch.',
+  'Tri has never lost an argument recorded in their head. Eyebrows pre-raised for maximum scepticism.',
+  'Stretch once reached a top shelf, a stray Frisbee and the remote — simultaneously. Long arms, longer patience.',
+  'Bighat\u2019s hat has its own opinions and a small fan club. It has never once blown away. Witnesses remain suspicious.',
+  'Bookworm annotates menus, bus tickets and other people\u2019s answers. Margin notes are a love language.',
+  'Nimbus feels weather at full volume — sunny with a chance of dramatic monologues. Umbrella optional, feelings mandatory.',
+  'Calc believes every problem is arithmetic-shaped. Division is hard; humility is harder.',
+  'Boss has never doubted anything, ever, including several obviously wrong answers. Confidence is their cardio.',
+  'Eyeball sees all, judges gently, and keeps excellent score of who blinked first.',
+  'Boxxy lives in a cardboard costume because cosy beats cool. Rated 10/10 for structural naps.',
+  'Prop spins when excited, impatient, or Tuesdays happen. Motion sickness: everyone else\u2019s problem.',
+  'Query the punctuation mark asks \u2018Who? What? Where?\u2019 professionally — and\u2019s answers questions with questions.',
+  'Packrat packs for answers that may never come: snacks, spare snacks, and an emergency second lunch.',
+  'Prof. Tiny peer-reviews fun itself. Spectacles: enormous. Standards: higher. Snacks: accepted.',
+];
+export const moodOptions = ['happy', 'confident', 'thinking', 'proud', 'surprised', 'laughing', 'sleepy'] as const;
+
 const INK = '#171717';
 
 interface Props {
@@ -34,6 +54,7 @@ interface Props {
   lookX?: number; // -1..1 (cursor tracking when provided)
   lookY?: number;
   fire?: boolean; // hot-streak flames behind the character
+  glasses?: boolean; // round spectacles overlay (wardrobe customization)
   size?: number | string;
   className?: string;
   style?: React.CSSProperties;
@@ -41,7 +62,7 @@ interface Props {
 
 /** Original layered-SVG OFFBEAT characters. Eyes blink on randomised
  *  per-character timers; pupils can follow the cursor. */
-export default function Character({ id, color = '#F33B24', mood = 'idle', accessory, lookX = 0, lookY = 0, fire = false, size = 72, className, style }: Props) {
+export default function Character({ id, color = '#F33B24', mood = 'idle', accessory, lookX = 0, lookY = 0, fire = false, glasses = false, size = 72, className, style }: Props) {
   const [blink, setBlink] = useState(false);
   const timers = useRef<number[]>([]);
   useEffect(() => {
@@ -273,6 +294,13 @@ export default function Character({ id, color = '#F33B24', mood = 'idle', access
     if (accessory === 'party') return (<g transform="translate(64 14)"><polygon points="0,-18 9,4 -9,4" fill="#244BFF" stroke={INK} strokeWidth={2.2} /><circle cy={-19} r={4.5} fill="#FFDA45" stroke={INK} strokeWidth={2} /><path d="M-6 -6 L6 -9 M-4 0 L6 -2" stroke="#FFDA45" strokeWidth={2.4} /></g>);
     if (accessory === 'crown') return (<g transform="translate(50 14)"><path d="M-17 8 L-15 -8 L-6 0 L0 -12 L6 0 L15 -8 L17 8 Z" fill="#FFDA45" stroke={INK} strokeWidth={2.4} /><circle cx={0} cy={-13} r={3} fill="#F33B24" stroke={INK} strokeWidth={1.8} /></g>);
     if (accessory === 'halo') return (<g transform="translate(50 6)"><ellipse rx={15} ry={5} fill="none" stroke="#FFDA45" strokeWidth={3.4} /></g>);
+    if (accessory === 'headphones') return (<g transform="translate(50 34)"><path d="M-22 4 Q-22 -18 0 -18 Q22 -18 22 4" fill="none" stroke="#171717" strokeWidth={4} /><rect x={-27} y={-2} width={9} height={14} rx={3} fill="#F33B24" stroke={INK} strokeWidth={2} /><rect x={18} y={-2} width={9} height={14} rx={3} fill="#F33B24" stroke={INK} strokeWidth={2} /></g>);
+    if (accessory === 'tiara') return (<g transform="translate(50 20)"><path d="M-15 4 L-12 -8 L-5 0 L0 -11 L5 0 L12 -8 L15 4 Z" fill="#FFDA45" stroke={INK} strokeWidth={2} /><circle cx={0} cy={-8} r={2.6} fill="#FF91B8" stroke={INK} strokeWidth={1.6} /></g>);
+    if (accessory === 'flower') return (<g transform="translate(68 20)">{[0, 72, 144, 216, 288].map((a) => (<ellipse key={a} cx={0} cy={-7} rx={4} ry={7} fill="#FF91B8" stroke={INK} strokeWidth={1.6} transform={`rotate(${a})`} />))}<circle r={3.6} fill="#FFDA45" stroke={INK} strokeWidth={1.6} /></g>);
+    if (accessory === 'wizard') return (<g transform="translate(50 18)"><path d="M-16 6 L4 -20 L20 6 Z" fill="#244BFF" stroke={INK} strokeWidth={2.4} transform="rotate(8)" /><rect x={-18} y={4} width={38} height={6} rx={3} fill="#FFDA45" stroke={INK} strokeWidth={2} /></g>);
+    if (accessory === 'scarf') return (<g transform="translate(50 78)"><rect x={-16} y={-4} width={32} height={9} rx={4} fill="#52B86A" stroke={INK} strokeWidth={2} /><path d="M10 4 l4 14 M16 4 l2 13" stroke={INK} strokeWidth={2} /></g>);
+    if (accessory === 'mohawk') return (<g transform="translate(50 14)">{[-10, -4, 2, 8].map((x) => (<path key={x} d={`M${x} 6 Q${x + 3} -12 ${x + 7} 4`} fill="#244BFF" stroke={INK} strokeWidth={1.8} />))}</g>);
+    if (accessory === 'glasses') return (<g><circle cx={41} cy={46} r={9} fill="none" stroke={INK} strokeWidth={2.2} /><circle cx={59} cy={46} r={9} fill="none" stroke={INK} strokeWidth={2.2} /><path d="M50 46 L50 46 M41 44 L31 40 M59 44 L69 40" stroke={INK} strokeWidth={2.2} /></g>);
     return null;
   };
 
@@ -289,6 +317,9 @@ export default function Character({ id, color = '#F33B24', mood = 'idle', access
       )}
       {body()}
       {accessoryEl()}
+      {glasses && accessory !== 'shades' && accessory !== 'glasses' && (
+        <g><circle cx={41} cy={46} r={8.5} fill="none" stroke={INK} strokeWidth={2} /><circle cx={59} cy={46} r={8.5} fill="none" stroke={INK} strokeWidth={2} /><path d="M32 44 L41 44 M59 44 L68 44 M49.5 46 L50.5 46" stroke={INK} strokeWidth={2} /></g>
+      )}
     </svg>
   );
 }
